@@ -3,7 +3,7 @@ export const CLIPS = [
   { id: '01-intro', frames: 91 },
   { id: '02-nastar-choco', frames: 81 },
   { id: '03-choco-palm', frames: 95 },
-  { id: '04-palm-matcha', frames: 91 },
+  { id: '04-palm-matcha', frames: 77 },
 ];
 
 // Panjang tiap bagian scroll dalam satuan vh. Clip = animasi, hold = layar varian diam.
@@ -29,7 +29,7 @@ export const HOLDS = SEGMENTS.filter(segment => segment.kind === 'hold');
 
 // Naikkan versi ini setiap kali frame diganti, agar browser tidak memakai cache lama.
 // Samakan juga query `v=` pada preload di index.html.
-export const FRAME_VERSION = 'esrgan-test-2026-11-20';
+export const FRAME_VERSION = 'sago-ring-2026-11-23';
 export const frameUrl = (clip, res, index) => `/frames/${CLIPS[clip].id}/${res}/${String(index + 1).padStart(3, '0')}.webp?v=${FRAME_VERSION}`;
 
 /** Posisi scroll (vh) → frame yang ditampilkan. */

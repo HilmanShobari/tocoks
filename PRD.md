@@ -61,7 +61,7 @@ Teknik yang kemungkinan dipakai referensi: aset gambar/video yang di-generate AI
 3. **01 Nastar Klasik**, aksen karamel. Bahan: selai nanas, remah butter, cengkih.
 4. **02 Choco Coconut Cheese**, aksen cokelat tua. Kue cokelat berbalut kelapa parut dengan bulatan keju di tengah. Bahan: kelapa parut melayang, serpihan cokelat, potongan keju.
 5. **03 Palm Sugar Cheese**, aksen amber gula aren. Kue renyah gula aren dengan keju. Bahan: bongkah gula aren, lelehan karamel aren, serpihan keju.
-6. **04 Sago Matcha**, aksen hijau matcha. Kue sagu bentuk semprit (*piped swirl*) hijau. Bahan: kepulan bubuk matcha, butiran sagu.
+6. **04 Sago Matcha**, aksen hijau matcha. Kue sagu semprit berbentuk cincin (berlubang di tengah, pilinan adonan melingkar) warna hijau matcha. Bahan: kepulan bubuk matcha, butiran sagu.
    - Antar varian ada **transisi**: kue raksasa berubah jadi varian berikutnya.
 7. **Susun Paket Hampers-mu**: pilih 3 toples (boleh sama), box tampil terisi sesuai pilihan, harga paket, tombol checkout. Ada juga opsi beli satuan.
 8. **Info**: jam dapur, batas kirim hari ini, tombol "Pesan via WhatsApp".

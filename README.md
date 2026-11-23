@@ -102,4 +102,4 @@ for f in /tmp/01-intro-*.png; do
 done
 ```
 
-Trim dan jumlah frame yang harus cocok dengan `src/sequence.js`: intro 0.5–7.0 s (91), nastar→choco 0.75–6.5 s (81), choco→palm 0.5–7.25 s (95), palm→matcha 0.5–7.0 s (91). Frame mobile (`m/`) tetap 900 px; hanya desktop yang dibuat full 4K. Set desktop 3840 q85 totalnya sekitar 100 MB.
+Trim dan jumlah frame yang harus cocok dengan `src/sequence.js`: intro 0.5–7.0 s (91), nastar→choco 0.75–6.5 s (81), choco→palm 0.5–7.25 s (95), palm→matcha 0.5–6.0 s (77). Frame mobile (`m/`) tetap 900 px; hanya desktop yang dibuat full 4K. Catatan: klip palm→matcha (Sago Matcha cincin, 23 Nov) belum punya versi `fx-upscale`; frame desktopnya diperbesar ke 3840 px dengan ffmpeg lanczos dari `Cookie_transforming_into_matcha_…_93b9a82a_1080p.mp4`. Untuk menyamakan kualitas, jalankan `fx-upscale` pada file itu, simpan sebagai `upscaled/04-palm-matcha-4k.mp4`, lalu ekstrak ulang dengan trim 0.5–6.0 s. Set desktop 3840 q85 totalnya sekitar 100 MB.
