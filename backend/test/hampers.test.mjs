@@ -74,7 +74,7 @@ test('hampers berbeda boleh digabung dengan toples satuan; komisi tanpa ongkir d
   const order = f.checkout.get(result.order_id);
   const invoice = f.invoices.get(order.invoice_id);
   Object.assign(invoice, { status: 'PAID', paid_amount: invoice.amount });
-  f.checkout.callback(invoice, 'cb');
+  await f.checkout.callback(invoice, 'cb');
   await f.checkout.tick();
   const sent = f.delivered[0];
   assert.equal(sent.amount, result.subtotal);

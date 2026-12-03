@@ -71,7 +71,7 @@ test('server calculates catalog price, shipping and excludes shipping from signe
   const f = fixture(t); const request = input(); request.items[0].unit_price = 1; request.amount = 1;
   const result = await f.checkout.create(request);
   assert.equal(result.total, 264000); assert.equal(f.delivered.length, 0);
-  f.checkout.callback(paid(f, result.order_id), 'callback-secret');
+  await f.checkout.callback(paid(f, result.order_id), 'callback-secret');
   await f.checkout.tick();
   assert.equal(f.delivered[0].amount, 249000);
   assert.equal(f.delivered[0].items[0].unit_price, 249000);
@@ -102,15 +102,15 @@ test('callbacks require correct token, invoice identity, currency and paid amoun
   const f = fixture(t); const result = await f.checkout.create(input()); const invoice = paid(f, result.order_id);
   for (const [payload, token] of [[invoice, 'wrong'], [{ ...invoice, id: 'wrong' }, 'callback-secret'],
     [{ ...invoice, amount: 1 }, 'callback-secret'], [{ ...invoice, currency: 'USD' }, 'callback-secret'],
-    [{ ...invoice, paid_amount: 1 }, 'callback-secret']]) assert.throws(() => f.checkout.callback(payload, token));
+    [{ ...invoice, paid_amount: 1 }, 'callback-secret']]) await assert.rejects(f.checkout.callback(payload, token));
   assert.equal(f.checkout.get(result.order_id).status, 'pending');
   assert.equal(f.checkout.db.prepare('SELECT count(*) AS n FROM outbox').get().n, 0);
 });
 
 test('duplicate and out-of-order callbacks never duplicate commission events or regress payment', async t => {
   const f = fixture(t); const result = await f.checkout.create(input()); const invoice = paid(f, result.order_id);
-  f.checkout.callback(invoice, 'callback-secret'); f.checkout.callback(invoice, 'callback-secret');
-  f.checkout.callback({ ...invoice, status: 'EXPIRED' }, 'callback-secret');
+  await f.checkout.callback(invoice, 'callback-secret'); await f.checkout.callback(invoice, 'callback-secret');
+  await f.checkout.callback({ ...invoice, status: 'EXPIRED' }, 'callback-secret');
   await f.checkout.tick(); await f.checkout.tick();
   assert.equal(f.checkout.get(result.order_id).status, 'paid'); assert.equal(f.delivered.length, 1);
 });
@@ -120,7 +120,7 @@ test('orders and tokens are isolated between brands', async t => {
   const orderA = await f.checkout.create(a); const orderB = await f.checkout.create(b);
   await assert.rejects(f.checkout.status(orderA.order_id, b.brand_slug, a.order_token), /tidak ditemukan/);
   await assert.rejects(f.checkout.status(orderA.order_id, a.brand_slug, b.order_token), /tidak ditemukan/);
-  f.checkout.callback(paid(f, orderB.order_id), 'callback-secret'); await f.checkout.tick();
+  await f.checkout.callback(paid(f, orderB.order_id), 'callback-secret'); await f.checkout.tick();
   assert.equal(f.delivered[0].merchant_id, configs[b.brand_slug].merchant_id);
   assert.equal(JSON.stringify(orderA).includes(a.customer.email), false);
 });
@@ -143,7 +143,7 @@ test('Afihub outage keeps events durable and retries without creating a new orde
   const directory = await mkdtemp(join(tmpdir(), 'afihub-checkout-test-'));
   const f = fixture(t, { dbPath: join(directory, 'orders.sqlite') });
   const request = input(); const result = await f.checkout.create(request);
-  f.checkout.callback(paid(f, result.order_id), 'callback-secret'); f.unavailable = true;
+  await f.checkout.callback(paid(f, result.order_id), 'callback-secret'); f.unavailable = true;
   await f.checkout.tick(); assert.equal(f.checkout.publicOrder(f.checkout.get(result.order_id)).afihub_sync, 'pending');
   const restored = new Checkout({ dbPath: join(directory, 'orders.sqlite'), catalogs, merchants: async () => configs,
     apiKey: 'xnd_development_test', afihubUrl: 'https://afihub.test/api/v1/webhooks/custom', fetchImpl: f.fetchImpl });
@@ -156,7 +156,7 @@ test('Afihub outage keeps events durable and retries without creating a new orde
 
 test('unconfigured merchant stays queued until credentials become available', async t => {
   const f = fixture(t); f.configured = {}; const result = await f.checkout.create(input());
-  f.checkout.callback(paid(f, result.order_id), 'callback-secret'); await f.checkout.tick();
+  await f.checkout.callback(paid(f, result.order_id), 'callback-secret'); await f.checkout.tick();
   assert.equal(f.checkout.db.prepare('SELECT last_error FROM outbox').get().last_error, 'merchant_not_configured');
   f.configured = configs; f.checkout.db.prepare('UPDATE outbox SET next_attempt=0').run(); await f.checkout.tick();
   assert.equal(f.delivered.length, 1);
@@ -165,10 +165,10 @@ test('unconfigured merchant stays queued until credentials become available', as
 test('completion and refund are server-only, preserve paid-before-refund ordering, and are idempotent', async t => {
   const f = fixture(t); const result = await f.checkout.create(input());
   assert.throws(() => f.checkout.updateStatus(result.order_id, 'nara-atelier', 'completed', 'admin-secret'), /dibayar/);
-  f.checkout.callback(paid(f, result.order_id), 'callback-secret');
+  await f.checkout.callback(paid(f, result.order_id), 'callback-secret');
   assert.throws(() => f.checkout.updateStatus(result.order_id, 'nara-atelier', 'refunded', ''), /Akses/);
   f.checkout.updateStatus(result.order_id, 'nara-atelier', 'fulfilled', 'admin-secret');
-  f.checkout.callback(paid(f, result.order_id), 'callback-secret');
+  await f.checkout.callback(paid(f, result.order_id), 'callback-secret');
   assert.equal(f.checkout.get(result.order_id).status, 'fulfilled');
   f.checkout.updateStatus(result.order_id, 'nara-atelier', 'completed', 'admin-secret');
   assert.throws(() => f.checkout.updateStatus(result.order_id, 'nara-atelier', 'fulfilled', 'admin-secret'), /mundur/);
@@ -176,7 +176,7 @@ test('completion and refund are server-only, preserve paid-before-refund orderin
   f.checkout.updateStatus(result.order_id, 'nara-atelier', 'refunded', 'admin-secret');
   await f.checkout.tick(); await f.checkout.tick(); await f.checkout.tick(); await f.checkout.tick(); await f.checkout.tick();
   assert.deepEqual(f.delivered.map(event => event.event), ['order.paid', 'order.fulfilled', 'order.completed', 'order.refunded']);
-  f.checkout.callback(paid(f, result.order_id), 'callback-secret');
+  await f.checkout.callback(paid(f, result.order_id), 'callback-secret');
   assert.equal(f.checkout.get(result.order_id).status, 'refunded');
 });
 

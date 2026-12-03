@@ -21,12 +21,6 @@ async function requestJSON(path, options = {}) {
   return result.data ?? result;
 }
 
-function jakartaNow() {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-  const get = type => Number(parts.find(part => part.type === type)?.value || 0);
-  return get('hour') * 60 + get('minute');
-}
-const minutes = value => { const [h, m] = value.split('.').map(Number); return h * 60 + m; };
 
 function Wordmark({ className = '' }) {
   return <a className={'wordmark ' + className} href="/">TOCOK’S</a>;
@@ -58,22 +52,17 @@ function Header({ active, onJump, cart, totals, onOpenCart }) {
   );
 }
 
+// Sistem PO tanpa batas waktu: pesan kapan saja, kue dipanggang setelah pembayaran.
 function KitchenStrip() {
-  const [now, setNow] = useState(jakartaNow);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(jakartaNow()), 60000);
-    return () => clearInterval(timer);
-  }, []);
-  const open = now >= minutes(brand.kitchen.open) && now < minutes(brand.kitchen.close);
   return (
     <section className="kitchen-strip" aria-label="Informasi toko">
       <div>
-        <span className="fact-label">Jam dapur</span>
-        <p><i className={'status-dot' + (open ? ' is-open' : '')} aria-hidden="true" />{open ? `Buka hari ini ${brand.kitchen.open}–${brand.kitchen.close}` : `Tutup, buka lagi pukul ${brand.kitchen.open}`}</p>
+        <span className="fact-label">Sistem PO</span>
+        <p>Pesan kapan saja, dipanggang setelah bayar.</p>
       </div>
       <div>
         <span className="fact-label">Pengiriman</span>
-        <p>Pesan sekarang dikirim H+3.</p>
+        <p>Dikirim H+3 setelah pembayaran.</p>
       </div>
       <div>
         <span className="fact-label">WhatsApp</span>
@@ -400,7 +389,7 @@ function ResultPage({ onPaid }) {
         <h1>{paid ? 'Terima kasih! Kuemu segera kami kemas.' : reversed ? 'Pesanan dibatalkan atau dikembalikan.' : expired ? 'Invoice sudah kedaluwarsa.' : failed ? 'Pembayaran belum berhasil.' : 'Pesananmu sedang diproses.'}</h1>
         <p className="serif-line">
           {paid
-            ? 'Pembayaran sudah kami terima. Simpan nomor pesanan ini untuk menghubungi kami via WhatsApp.'
+            ? 'Pembayaran sudah kami terima dan bukti pesanan dikirim ke emailmu. Kue dipanggang fresh dan dikirim H+3.'
             : reversed
               ? 'Status pengembalian atau pembatalan sudah dicatat oleh toko.'
               : expired

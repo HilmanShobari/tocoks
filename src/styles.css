@@ -417,8 +417,6 @@ button { font: inherit; color: inherit; }
 .kitchen-strip > div + div { border-left: 1px solid var(--cream-faint); }
 .kitchen-strip p { margin: 10px 0 0; font-family: var(--serif); font-style: italic; font-size: 22px; }
 .kitchen-strip a { text-decoration: none; }
-.status-dot { display: inline-block; width: 8px; height: 8px; margin-right: 10px; border-radius: 50%; background: #b3533a; vertical-align: middle; }
-.status-dot.is-open { background: #7fc27a; box-shadow: 0 0 0 4px rgba(127, 194, 122, 0.18); }
 .site-footer {
   padding: 72px var(--pad) 40px;
   display: grid;

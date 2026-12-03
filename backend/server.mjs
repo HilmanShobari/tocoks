@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Checkout } from './checkout.mjs';
-import { loadEnvironment, loadAfihubConfig, loadCatalogs, loadMerchants, serviceRoot, brandSlug, defaultPort } from './config.mjs';
+import { loadEnvironment, loadAfihubConfig, loadCatalogs, loadMerchants, loadEmailConfig, serviceRoot, brandSlug, defaultPort } from './config.mjs';
 
 export function createApp(checkout) {
   return createServer(createHandler(checkout));
@@ -47,7 +47,7 @@ export function createHandler(checkout) {
         return json(res, 200, { success: true, data: await checkout.create(await body(req), { ip: req.socket.remoteAddress, userAgent: (req.headers['user-agent'] || '').slice(0, 512) }) });
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/webhooks/xendit/invoice') {
-        return json(res, 200, { success: true, data: checkout.callback(await body(req), req.headers['x-callback-token']) });
+        return json(res, 200, { success: true, data: await checkout.callback(await body(req), req.headers['x-callback-token']) });
       }
       const match = url.pathname.match(/^\/api\/v1\/storefront\/orders\/([a-zA-Z0-9-]+)(\/status)?$/);
       if (match && req.method === 'GET' && !match[2]) {
@@ -73,7 +73,7 @@ export async function createCheckout(dbPath = resolve(serviceRoot, process.env.S
   const checkout = new Checkout({ dbPath, catalogs: await loadCatalogs(), merchants: loadMerchants,
     apiKey: process.env.STOREFRONT_XENDIT_API_KEY,
     callbackToken: process.env.STOREFRONT_XENDIT_CALLBACK_TOKEN || '', adminToken: process.env.STOREFRONT_ADMIN_TOKEN || '',
-    afihubUrl: config?.url || '' });
+    afihubUrl: config?.url || '', email: loadEmailConfig() });
   if (checkout.db.prepare('SELECT COUNT(*) AS n FROM orders WHERE brand<>?').get(brandSlug).n) {
     checkout.close();
     throw new Error('Database berisi pesanan brand lain. Gunakan database milik brand ini.');

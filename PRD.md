@@ -35,7 +35,7 @@ Tujuannya agar pengunjung merasa lapar dan terkesan dalam 3 detik pertama, lalu 
 | Badge "My cup: 0 of 3" + "Sound: off" | State keranjang + toggle audio | "Hampers: 0 dari 3" + toggle suara (default off) |
 | **Kursor meninggalkan jejak sprinkles** | Partikel canvas mengikuti pointer | Jejak remah kue halus |
 | Section "Build your cup" | Konfigurator sederhana | **"Susun Paket Hampers-mu"**: pilih 3 toples, isi box terlihat, harga paket |
-| Kartu **Opening hours** + **Find us** | Kartu info dinamis | Jam dapur, batas kirim hari ini, pesan via WhatsApp |
+| Kartu **Opening hours** + **Find us** | Kartu info | Sistem PO tanpa batas waktu (pesan kapan saja), kirim H+3 setelah bayar, pesan via WhatsApp |
 
 Teknik yang kemungkinan dipakai referensi: aset gambar/video yang di-generate AI (objek + bahan di latar gelap yang konsisten), lalu frame video di-*scrub* dengan scroll di atas `<canvas>`. Kita pakai pendekatan yang sama.
 
@@ -64,7 +64,7 @@ Teknik yang kemungkinan dipakai referensi: aset gambar/video yang di-generate AI
 6. **04 Sago Matcha**, aksen hijau matcha. Kue sagu semprit berbentuk cincin (berlubang di tengah, pilinan adonan melingkar) warna hijau matcha. Bahan: kepulan bubuk matcha, butiran sagu.
    - Antar varian ada **transisi**: kue raksasa berubah jadi varian berikutnya.
 7. **Susun Paket Hampers-mu**: pilih 3 toples (boleh sama), box tampil terisi sesuai pilihan, harga paket, tombol checkout. Ada juga opsi beli satuan.
-8. **Info**: jam dapur, batas kirim hari ini, tombol "Pesan via WhatsApp".
+8. **Info**: sistem PO tanpa batas waktu, pengiriman H+3 setelah pembayaran, tombol "Pesan via WhatsApp". Setelah bayar, customer & admin menerima email konfirmasi (Resend).
 9. **Footer**: WhatsApp, Instagram, butter Wisman, halal/PIRT (dummy).
 
 ## 6. Katalog (sesuai price list TOCOK'S)
@@ -92,7 +92,7 @@ Semua kue dalam **toples kokoh 350 g**, dibuat dengan **butter Wisman**.
 | F6 | Konfigurator Paket Hampers: tepat 3 toples, boleh varian sama; harga Rp290.000. Pembelian satuan Rp90.000/toples | Wajib |
 | F7 | Checkout lewat backend brand (`POST /api/v1/storefront/checkout`), Xendit TEST, atribusi `afihub_click_id` seperti brand lain | Wajib |
 | F8 | Jejak kursor remah (desktop); dimatikan di layar sentuh | Sebaiknya |
-| F9 | Status dapur buka/tutup dan batas kirim hari ini | Sebaiknya |
+| F9 | PO tanpa batas waktu + email konfirmasi pembayaran ke customer & admin via Resend | Wajib |
 | F10 | Tombol "Pesan via WhatsApp" dengan pesan terisi otomatis | Sebaiknya |
 | F11 | Toggle suara (default off) | Opsional |
 

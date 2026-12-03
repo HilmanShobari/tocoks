@@ -1,4 +1,5 @@
 import { createAfihubClient, AfihubError } from './afihub/client.mjs';
+import { sendResend, customerEmail, adminEmail, isEmail } from './email.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { chmodSync } from 'node:fs';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -8,7 +9,7 @@ export const sameSecret = (a, b) => Boolean(a && b) && timingSafeEqual(Buffer.fr
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 
 export class Checkout {
-  constructor({ dbPath, catalogs, merchants, apiKey, callbackToken = '', adminToken = '', afihubUrl, fetchImpl = fetch }) {
+  constructor({ dbPath, catalogs, merchants, apiKey, callbackToken = '', adminToken = '', afihubUrl, fetchImpl = fetch, email = {} }) {
     this.db = new DatabaseSync(dbPath);
     this.catalogs = catalogs;
     this.merchants = merchants;
@@ -17,6 +18,9 @@ export class Checkout {
     this.adminToken = adminToken;
     this.afihubUrl = afihubUrl;
     this.fetch = fetchImpl;
+    // Resend: apiKey + from wajib; admin = daftar email admin brand; tanpa keduanya email ditahan (bukan dibuang).
+    this.email = { apiKey: email.apiKey || '', from: email.from || '', admin: (email.admin || []).filter(isEmail) };
+    this.emailLocks = new Set();
     this.invoiceLocks = new Map();
     this.busy = false;
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
@@ -31,6 +35,11 @@ export class Checkout {
         next_attempt INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0,
         last_error TEXT NOT NULL DEFAULT '', UNIQUE(order_id, event)
       );
+      CREATE TABLE IF NOT EXISTS email_outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL REFERENCES orders(id), kind TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT NOT NULL DEFAULT '', UNIQUE(order_id, kind)
+      );
       CREATE TABLE IF NOT EXISTS checkout_limits (ip_hash TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS checkout_limits_window_idx ON checkout_limits(window_start);
     `);
@@ -40,6 +49,7 @@ export class Checkout {
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
     this.db.prepare("UPDATE outbox SET next_attempt=0 WHERE delivered=0 AND last_error LIKE '%_requires_fix'").run();
+    this.db.prepare("UPDATE email_outbox SET next_attempt=0 WHERE sent=0 AND last_error LIKE '%_requires_fix'").run();
   }
 
   get(id) {
@@ -213,6 +223,8 @@ export class Checkout {
       try { this.applyInvoice(order, await this.xendit(`/v2/invoices/${encodeURIComponent(order.invoice_id)}`)); }
       catch { /* Cached pending status remains honest when Xendit is unavailable. Worker retries. */ }
     }
+    // Tanpa worker permanen (mis. serverless), email terkirim saat halaman hasil memeriksa status.
+    await this.sendEmails(id);
     return this.publicOrder(this.get(id));
   }
 
@@ -226,8 +238,11 @@ export class Checkout {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       current.status = status;
+      if (status === 'paid' && !current.paid_at) current.paid_at = new Date().toISOString();
       this.save(current);
       if (event) this.db.prepare('INSERT OR IGNORE INTO outbox(order_id,event,status) VALUES (?,?,?)').run(current.id, event, status);
+      // Email pembayaran dicatat dalam transaksi yang sama: tidak hilang bila proses mati, tidak terkirim dua kali.
+      if (status === 'paid') this.db.prepare("INSERT OR IGNORE INTO email_outbox(order_id,kind) VALUES (?,'customer'),(?,'admin')").run(current.id, current.id);
       this.db.exec('COMMIT');
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
@@ -240,13 +255,52 @@ export class Checkout {
     } else if (invoice.status === 'EXPIRED') this.transition(order, 'expired');
   }
 
-  callback(payload, token) {
+  async callback(payload, token) {
     if (!sameSecret(this.callbackToken, token)) fail('Callback tidak terautentikasi.', 401);
-    const order = this.get(payload.external_id);
+    const order = typeof payload.external_id === 'string' ? this.get(payload.external_id) : null;
     // The shared Xendit account may also send non-storefront callbacks. Never touch them.
     if (!order) return { ignored: true };
     this.applyInvoice(order, payload);
+    await this.sendEmails(order.id);
     return { accepted: true };
+  }
+
+  // Kirim email yang jatuh tempo (opsional hanya untuk satu pesanan). Tidak pernah melempar error.
+  async sendEmails(orderId) {
+    const rows = orderId
+      ? this.db.prepare('SELECT * FROM email_outbox WHERE sent=0 AND next_attempt<=? AND order_id=? ORDER BY id').all(Date.now(), orderId)
+      : this.db.prepare('SELECT * FROM email_outbox WHERE sent=0 AND next_attempt<=? ORDER BY id LIMIT 20').all(Date.now());
+    for (const row of rows) {
+      if (this.emailLocks.has(row.id)) continue;
+      this.emailLocks.add(row.id);
+      try { await this.deliverEmail(row); } finally { this.emailLocks.delete(row.id); }
+    }
+  }
+
+  async deliverEmail(row) {
+    try {
+      const { apiKey, from, admin } = this.email;
+      if (!apiKey || !from) throw new Error('email_not_configured_requires_fix');
+      const order = this.get(row.order_id);
+      const brand = this.catalogs[order.brand_slug];
+      const toCustomer = row.kind === 'customer';
+      const to = toCustomer ? [order.customer.email] : admin;
+      if (!to.length || !to.every(isEmail)) throw new Error(toCustomer ? 'customer_email_invalid_requires_fix' : 'admin_email_not_configured_requires_fix');
+      const message = toCustomer ? customerEmail(order, brand) : adminEmail(order, brand);
+      await sendResend({ fetchImpl: this.fetch, apiKey, from, to, ...message,
+        replyTo: toCustomer ? admin[0] : order.customer.email,
+        // Resend menolak duplikat dengan key yang sama: aman untuk retry & instance paralel.
+        idempotencyKey: `${order.id}/${row.kind}` });
+      this.db.prepare("UPDATE email_outbox SET sent=1,attempts=attempts+1,last_error='' WHERE id=?").run(row.id);
+    } catch (error) {
+      const attempts = row.attempts + 1;
+      const status = error.status;
+      // Konfigurasi/isi salah (4xx kecuali 429) tidak akan sembuh dengan retry: tunggu perbaikan + restart.
+      const permanent = error.message.endsWith('_requires_fix') || (status >= 400 && status < 500 && status !== 429);
+      const code = error.message.endsWith('_requires_fix') ? error.message : status ? `resend_${status}${permanent ? '_requires_fix' : ''}` : 'email_delivery_failed';
+      const next = permanent ? Number.MAX_SAFE_INTEGER : Date.now() + Math.min(600000, 1000 * 2 ** Math.min(attempts, 9));
+      this.db.prepare('UPDATE email_outbox SET attempts=?,next_attempt=?,last_error=? WHERE id=?').run(attempts, next, code, row.id);
+    }
   }
 
   updateStatus(id, slug, status, token) {
@@ -281,6 +335,7 @@ export class Checkout {
         AND NOT EXISTS(SELECT 1 FROM outbox earlier WHERE earlier.order_id=outbox.order_id AND earlier.id<outbox.id AND earlier.delivered=0)
         ORDER BY id LIMIT 20`).all(Date.now());
       for (const event of events) await this.deliver(event);
+      await this.sendEmails();
     } finally { this.busy = false; }
   }
 

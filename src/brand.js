@@ -6,7 +6,6 @@ export const brand = {
   tagline: 'Semua rasa favorit, dalam satu gigitan.',
   whatsapp: '62895396850847',
   whatsappDisplay: '0895-3968-50847',
-  kitchen: { open: '08.00', close: '20.00', sameDayCutoff: '14.00' },
   htmlTitle: "TOCOK'S — Premium Homemade Cookies",
   port: 3021,
   hamperSlots: 3,
