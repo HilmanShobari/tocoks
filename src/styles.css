@@ -533,6 +533,28 @@ button { font: inherit; color: inherit; }
 .checkout-form textarea:focus { outline: none; border-color: var(--gold); }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .form-error { margin: 0; padding: 12px 16px; border-radius: 12px; background: rgba(179, 83, 58, 0.18); color: #ffc7b8; }
+/* Ongkir RajaOngkir */
+.ship-search { display: grid; gap: 8px; }
+.ship-hint { margin: 0; min-height: 1.2em; font-size: 14px; color: var(--cream-dim); }
+.ship-link { color: var(--gold); font-size: 14px; }
+.ship-results { list-style: none; margin: 0; padding: 0; border: 1px solid rgba(251, 241, 220, 0.24); border-radius: 12px; overflow: hidden auto; max-height: 264px; overscroll-behavior: contain; }
+.ship-results li + li { border-top: 1px solid var(--cream-faint); }
+.ship-results button { width: 100%; padding: 12px 16px; border: 0; background: rgba(251, 241, 220, 0.04); color: var(--cream); font: inherit; font-size: 14px; line-height: 1.4; text-align: left; cursor: pointer; }
+.ship-results button:hover, .ship-results button:focus-visible { background: rgba(232, 196, 106, 0.14); outline: none; }
+.ship-picked { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--gold); background: rgba(232, 196, 106, 0.08); font-size: 15px; line-height: 1.4; }
+.ship-picked span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.ship-picked small { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cream-dim); }
+.ship-picked .ship-link { flex: none; padding: 0; }
+.courier-list { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }
+.courier-list legend { margin-bottom: 8px; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cream-dim); }
+.checkout-form .courier-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 16px; border-radius: 12px; border: 1px solid rgba(251, 241, 220, 0.24); cursor: pointer; text-transform: none; letter-spacing: normal; font-size: 14px; color: var(--cream-dim); }
+.checkout-form .courier-option.is-active { border-color: var(--gold); background: rgba(232, 196, 106, 0.08); }
+.checkout-form .courier-option input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--gold); }
+.courier-option span { display: grid; gap: 2px; min-width: 0; }
+.courier-option strong { color: var(--cream); font-size: 15px; }
+.courier-option small { font-size: 13px; font-weight: 500; }
+.courier-option b { color: var(--cream); font-size: 15px; white-space: nowrap; }
+.courier-more { justify-self: start; }
 .order-summary { position: sticky; top: 28px; padding: 28px; border-radius: 20px; background: rgba(251, 241, 220, 0.04); border: 1px solid var(--cream-faint); display: grid; gap: 14px; }
 .result-page { display: grid; align-content: start; gap: 40px; }
 .result-panel { max-width: 720px; display: grid; gap: 16px; }

@@ -41,11 +41,15 @@ export function cartLines(cart) {
   return lines;
 }
 
-export function cartTotals(cart) {
+/**
+ * Tampilan saja; server menghitung ulang harga dan ongkir dari katalog.
+ * shippingCost: ongkir RajaOngkir terpilih (angka), null = belum dipilih, undefined = aturan lama (flat).
+ */
+export function cartTotals(cart, shippingCost) {
   const subtotal = cartLines(cart).reduce((sum, line) => sum + line.total, 0);
-  // Tampilan saja; server menghitung ulang harga dan ongkir dari katalog.
-  const shipping = subtotal === 0 || subtotal >= 300000 ? 0 : 15000;
-  return { subtotal, shipping, total: subtotal + shipping, count: cartLines(cart).reduce((n, line) => n + line.quantity, 0) };
+  const legacy = subtotal === 0 || subtotal >= 300000 ? 0 : 15000;
+  const shipping = subtotal === 0 ? 0 : shippingCost === undefined ? legacy : shippingCost;
+  return { subtotal, shipping, total: subtotal + (shipping || 0), count: cartLines(cart).reduce((n, line) => n + line.quantity, 0) };
 }
 
 export function checkoutItems(cart) {

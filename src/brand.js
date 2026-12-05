@@ -9,6 +9,8 @@ export const brand = {
   htmlTitle: "TOCOK'S — Premium Homemade Cookies",
   port: 3021,
   hamperSlots: 3,
+  // Berat kirim (gram, termasuk kemasan) per produk untuk hitung ongkir RajaOngkir di server.
+  shipWeight: 500,
   products: [
     {
       id: 'nastar-klasik',
@@ -76,6 +78,7 @@ export const brand = {
       name: 'Paket Hampers',
       short: 'Hampers',
       weight: '3 × 350 g',
+      shipWeight: 1800,
       price: 290000,
       compareAt: 325000,
       tagline: 'Tiga toples pilihan, sudah termasuk box.',

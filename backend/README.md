@@ -53,7 +53,7 @@ Item `{ product_id: 'paket-hampers', quantity, jars: [...] }` wajib berisi tepat
 
 ## API checkout, persistensi dan retry
 
-- `POST /api/v1/storefront/checkout`: brand_slug, items (product_id/quantity), customer, return_url, session_token, checkout_key, order_token. Harga/ongkir dihitung dari katalog server. Ongkir 15.000 untuk subtotal <300.000; selain itu gratis.
+- `POST /api/v1/storefront/checkout`: brand_slug, items (product_id/quantity), customer, return_url, session_token, checkout_key, order_token. Harga/ongkir dihitung server: ongkir RajaOngkir (lihat bagian Ongkir), atau bila RajaOngkir belum dikonfigurasi Rp15.000 untuk subtotal <300.000, selain itu gratis.
 - Request bersamaan/retry memakai checkout_key dan order token sama. Pergantian keranjang/customer/atribusi memakai key baru. Sebelum membuat ulang invoice setelah timeout, server mencari external_id yang sama di Xendit.
 - `GET /api/v1/storefront/orders/{id}?brand_slug=...` wajib `Authorization: Bearer ORDER_TOKEN`. Respons tidak memuat customer, secret, atau ID klik. Token dibawa URL kembali provider, disimpan ke sessionStorage, lalu dihapus dari URL browser; storefront memakai referrer policy no-referrer.
 - Order dan outbox disimpan di `backend/data/orders.sqlite` (WAL). Paid dan event disimpan atomik. Setelah restart, pembayaran pending direkonsiliasi dan event belum terkirim di-retry dengan backoff maksimum 5 menit.
@@ -109,3 +109,15 @@ npm run build
 ```
 
 Init dapat diulang; file generated yang Anda modifikasi tidak ditimpa. `.afihub/backups/` dapat berisi salinan env lama dan diabaikan Git. Doctor memeriksa pemasangan lokal, bukan bukti komisi; uji transaksi sandbox tetap diperlukan. Tidak ada layanan yang dijalankan/dihentikan installer. Restart sendiri setelah env berubah.
+
+## Ongkir (RajaOngkir)
+
+Ongkir dihitung lewat RajaOngkir Komerce (`https://rajaongkir.komerce.id/api/v1`) dan **hanya dari backend**; API key tidak pernah dikirim ke browser.
+
+- Env: `RAJA_ONGKIR_API_KEY` (key "Shipping Cost") dan `RAJA_ONGKIR_ORIGIN_ID` (ID kelurahan gudang). Cari ID origin: `npm --prefix backend run ongkir:origin -- "nama kelurahan"`. Opsional: `RAJA_ONGKIR_COURIERS`, `RAJA_ONGKIR_MAX_CALLS_PER_HOUR`.
+- Tanpa `RAJA_ONGKIR_ORIGIN_ID`, ongkir otomatis nonaktif dan checkout tetap jalan dengan aturan ongkir lama.
+- `GET /api/v1/storefront/shipping/config?brand_slug=…` → `{ enabled }`.
+- `GET /api/v1/storefront/shipping/destinations?brand_slug=…&q=…` → `[{ id, label }]` (min. 3 huruf; cache 30 hari).
+- `POST /api/v1/storefront/shipping/rates` `{ brand_slug, destination_id, items }` → `{ weight_grams, options: [{ courier, courier_name, service, description, cost, etd }] }`. Berat dihitung server dari `shipWeight` di `src/brand.js` (gram, dibulatkan ke atas per 100 g); cache tarif 6 jam.
+- Checkout mengirim `shipping: { destination_id, destination_label, courier, service, cost }`. Server menghitung ulang tarif; `cost` hanya pembanding (bila beda → 409, pembeli melihat harga baru). Total invoice Xendit = subtotal + ongkir, dengan fee `Ongkir KURIR LAYANAN`. Detail tersimpan di `order.shipping_detail`; komisi Afihub tetap dari subtotal tanpa ongkir.
+- Rate-limit per IP: 40 pencarian & 20 hitung tarif per menit, plus batas total panggilan RajaOngkir per jam.

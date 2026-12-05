@@ -5,6 +5,7 @@ import { cartLines, cartTotals, checkoutItems, useCart } from './cart.js';
 import Stage from './Stage.jsx';
 import Hampers, { whatsappLink } from './Hampers.jsx';
 import Crumbs from './Crumbs.jsx';
+import { CourierOptions, DestinationSearch, courierName, useShipping } from './Shipping.jsx';
 import { HOLDS, TOTAL } from './sequence.js';
 
 const API_BASE = (import.meta.env.VITE_CHECKOUT_API_URL || '/api/v1').replace(/\/$/, '');
@@ -125,11 +126,9 @@ function CartDrawer({ open, onClose, lines, totals, onQuantity }) {
           </ul>
         )}
         <div className="totals">
-          <div><span>Subtotal</span><strong>{formatPrice(totals.subtotal)}</strong></div>
-          <div><span>Pengiriman</span><strong>{totals.subtotal ? (totals.shipping ? formatPrice(totals.shipping) : 'Gratis') : '—'}</strong></div>
-          <div className="grand"><span>Total</span><strong>{formatPrice(totals.total)}</strong></div>
+          <div className="grand"><span>Subtotal</span><strong>{formatPrice(totals.subtotal)}</strong></div>
         </div>
-        <p className="picker-note">Gratis ongkir untuk belanja mulai Rp300.000.</p>
+        <p className="picker-note">Ongkir dihitung di checkout sesuai alamat dan kurir pilihan.</p>
         <a className={'button button-cream button-block' + (lines.length ? '' : ' is-disabled')} href="/checkout" aria-disabled={!lines.length}>Lanjut ke checkout</a>
       </aside>
     </div>
@@ -215,7 +214,10 @@ function Storefront({ cartApi }) {
 function CheckoutPage({ cartApi }) {
   const { cart, setLineQuantity } = cartApi;
   const lines = cartLines(cart);
-  const totals = cartTotals(cart);
+  const items = checkoutItems(cart);
+  const shipping = useShipping({ request: requestJSON, items, active: true });
+  const live = shipping.enabled === true;
+  const totals = cartTotals(cart, live ? (shipping.option ? shipping.option.cost : null) : undefined);
   const [form, setForm] = useState({ name: '', email: '', phone: '', address: '', city: '', note: '' });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -226,11 +228,15 @@ function CheckoutPage({ cartApi }) {
       setError('Keranjangmu masih kosong.');
       return;
     }
+    if (shipping.enabled === null) { setError('Sedang memuat pilihan pengiriman. Coba lagi sebentar.'); return; }
+    if (live && !shipping.destination) { setError('Pilih kecamatan/kelurahan tujuan pengiriman.'); return; }
+    if (live && !shipping.option) { setError('Pilih kurir pengiriman.'); return; }
     setPending(true);
     setError('');
     try {
-      const items = checkoutItems(cart);
-      const attempt = checkoutAttempt(items, form);
+      const choice = live ? { destination_id: shipping.destination.id, destination_label: shipping.destination.label,
+        courier: shipping.option.courier, service: shipping.option.service, cost: shipping.option.cost } : undefined;
+      const attempt = checkoutAttempt(items, { ...form, shipping: choice });
       const order = await requestJSON('/storefront/checkout', {
         method: 'POST',
         body: JSON.stringify({
@@ -243,8 +249,9 @@ function CheckoutPage({ cartApi }) {
             name: form.name,
             email: form.email,
             phone: form.phone,
-            address: form.address + ', ' + form.city + (form.note.trim() ? ' — Catatan: ' + form.note.trim() : ''),
+            address: form.address + (live ? '' : ', ' + form.city) + (form.note.trim() ? ' — Catatan: ' + form.note.trim() : ''),
           },
+          ...(choice ? { shipping: choice } : {}),
           return_url: window.location.origin + '/checkout/result',
         }),
       });
@@ -256,6 +263,8 @@ function CheckoutPage({ cartApi }) {
     } catch (submitError) {
       setError(submitError.message || 'Checkout belum berhasil. Coba lagi.');
       setPending(false);
+      // Tarif berubah/kurir hilang: muat ulang tarif agar pembeli melihat harga terbaru.
+      if (/ongkir|kurir/i.test(submitError.message || '')) shipping.refresh();
     }
   }
 
@@ -279,14 +288,20 @@ function CheckoutPage({ cartApi }) {
               <label>Email<input type="email" name="email" autoComplete="email" value={form.email} onChange={update} required /></label>
               <label>Nomor WhatsApp<input type="tel" name="phone" autoComplete="tel" value={form.phone} onChange={update} required maxLength="30" /></label>
             </div>
-            <label>Alamat lengkap<textarea name="address" autoComplete="street-address" value={form.address} onChange={update} required minLength="8" maxLength="300" /></label>
-            <div className="form-row">
-              <label>Kota / kabupaten<input name="city" autoComplete="address-level2" value={form.city} onChange={update} required maxLength="80" /></label>
+            {live && <DestinationSearch request={requestJSON} value={shipping.destination} onChange={shipping.setDestination} />}
+            <label>Alamat lengkap<textarea name="address" autoComplete="street-address" placeholder={live ? 'Nama jalan, nomor rumah, RT/RW, patokan' : undefined} value={form.address} onChange={update} required minLength="8" maxLength="300" /></label>
+            {live ? (
               <label>Catatan (opsional)<input name="note" value={form.note} onChange={update} maxLength="90" placeholder="Mis. kartu ucapan" /></label>
-            </div>
+            ) : (
+              <div className="form-row">
+                <label>Kota / kabupaten<input name="city" autoComplete="address-level2" value={form.city} onChange={update} required maxLength="80" /></label>
+                <label>Catatan (opsional)<input name="note" value={form.note} onChange={update} maxLength="90" placeholder="Mis. kartu ucapan" /></label>
+              </div>
+            )}
+            {live && <CourierOptions shipping={shipping} />}
             {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="button button-cream button-block" type="submit" disabled={pending || !lines.length}>
-              {pending ? 'Menyiapkan invoice…' : 'Bayar ' + formatPrice(totals.total)}
+            <button className="button button-cream button-block" type="submit" disabled={pending || !lines.length || totals.shipping === null}>
+              {pending ? 'Menyiapkan invoice…' : totals.shipping === null ? 'Pilih kurir dulu' : 'Bayar ' + formatPrice(totals.total)}
             </button>
             <p className="picker-note">Harga dan ongkir dihitung ulang oleh server toko. Pembayaran dilakukan di halaman Xendit.</p>
           </form>
@@ -310,7 +325,10 @@ function CheckoutPage({ cartApi }) {
           </ul>
           <div className="totals">
             <div><span>Subtotal</span><strong>{formatPrice(totals.subtotal)}</strong></div>
-            <div><span>Pengiriman</span><strong>{totals.subtotal ? (totals.shipping ? formatPrice(totals.shipping) : 'Gratis') : '—'}</strong></div>
+            <div>
+              <span>{live && shipping.option ? `Ongkir · ${courierName(shipping.option)} ${shipping.option.service}` : 'Pengiriman'}</span>
+              <strong>{!totals.subtotal ? '—' : totals.shipping === null ? 'Pilih kurir' : totals.shipping ? formatPrice(totals.shipping) : 'Gratis'}</strong>
+            </div>
             <div className="grand"><span>Total</span><strong>{formatPrice(totals.total)}</strong></div>
           </div>
         </aside>

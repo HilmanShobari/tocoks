@@ -54,9 +54,10 @@ function totals(order) {
       <td style="padding:6px 0;${sans};font-size:${strong ? 16 : 14}px;color:${strong ? CREAM : DIM}">${strong ? `<strong>${label}</strong>` : label}</td>
       <td align="right" style="padding:6px 0;${sans};font-size:${strong ? 18 : 14}px;color:${strong ? GOLD : CREAM}">${strong ? `<strong>${value}</strong>` : value}</td>
     </tr>`;
-  return row('Subtotal', rupiah(order.subtotal)) + row('Ongkir', order.shipping ? rupiah(order.shipping) : 'Gratis') + row('Total dibayar', rupiah(order.total), true);
+  return row('Subtotal', rupiah(order.subtotal)) + row('Ongkir' + esc(courierText(order)), order.shipping ? rupiah(order.shipping) : 'Gratis') + row('Total dibayar', rupiah(order.total), true);
 }
 
+const courierText = order => order.shipping_detail ? ` (${field(order.shipping_detail.courier, 20).toUpperCase()} ${field(order.shipping_detail.service, 60)})` : '';
 const addressText = order => [field(order.customer.address), field(order.customer.city, 120)].filter(Boolean).join(', ');
 
 function layout(brand, preheader, body) {
@@ -99,7 +100,7 @@ export function customerEmail(order, brand) {
     ${button(wa, 'Chat ' + brand.name)}`;
   const text = [`Terima kasih, ${name}! Pesanan ${brand.name} #${code} sudah dibayar (${paidAt(order)}).`, '',
     ...order.items.map(item => `- ${item.name} — ${item.quantity} × ${rupiah(item.unit_price)} = ${rupiah(item.gross_amount)}`),
-    `Subtotal: ${rupiah(order.subtotal)}`, `Ongkir: ${order.shipping ? rupiah(order.shipping) : 'Gratis'}`, `Total dibayar: ${rupiah(order.total)}`, '',
+    `Subtotal: ${rupiah(order.subtotal)}`, `Ongkir${courierText(order)}: ${order.shipping ? rupiah(order.shipping) : 'Gratis'}`, `Total dibayar: ${rupiah(order.total)}`, '',
     `Dikirim ke: ${addressText(order)}`, ...(note ? [`Catatan: ${note}`] : []), '',
     `Kue dipanggang fresh dan dikirim ${SHIP_DAYS} setelah pembayaran. Nomor resi dikabari via WhatsApp.`, `Chat ${brand.name}: ${wa}`].join('\n');
   return { subject: `Terima kasih! Pesanan ${brand.name} #${code} sudah dibayar`, html: layout(brand, `Pesanan #${code} sudah dibayar — dikirim ${SHIP_DAYS}.`, body), text };
@@ -133,6 +134,6 @@ export function adminEmail(order, brand) {
     `Alamat: ${addressText(order)}`, ...(note ? [`Catatan: ${note}`] : []), `Dibayar: ${paidAt(order)}`, `Kirim: ${SHIP_DAYS} setelah pembayaran`,
     `ID pesanan: ${order.id}`, `Invoice Xendit: ${order.invoice_id}`, '',
     ...order.items.map(item => `- ${item.name} — ${item.quantity} × ${rupiah(item.unit_price)} = ${rupiah(item.gross_amount)}`),
-    `Subtotal: ${rupiah(order.subtotal)}`, `Ongkir: ${order.shipping ? rupiah(order.shipping) : 'Gratis'}`, `Total: ${rupiah(order.total)}`].join('\n');
+    `Subtotal: ${rupiah(order.subtotal)}`, `Ongkir${courierText(order)}: ${order.shipping ? rupiah(order.shipping) : 'Gratis'}`, `Total: ${rupiah(order.total)}`].join('\n');
   return { subject: `[Pesanan dibayar] #${code} · ${rupiah(order.total)} · ${name}`, html: layout(brand, `${name} membayar ${rupiah(order.total)}.`, body), text };
 }

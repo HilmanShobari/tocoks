@@ -61,7 +61,7 @@ Frontend mengirim keranjang ke `POST /api/v1/storefront/checkout`. Server menghi
 
 - Toples satuan: `{ product_id: 'nastar-klasik', quantity }` → Rp90.000/toples.
 - Paket Hampers: `{ product_id: 'paket-hampers', quantity, jars: [3 id toples] }` → Rp290.000/paket. Isi wajib tepat 3 toples dari katalog (boleh varian sama). Nama item di invoice dan Afihub memuat isinya, mis. `Paket Hampers (Nastar Klasik ×2, Sago Matcha)`.
-- Ongkir Rp15.000 untuk subtotal < Rp300.000, selain itu gratis.
+- Ongkir dihitung RajaOngkir sesuai kelurahan tujuan, kurir pilihan, dan berat (`shipWeight` di `src/brand.js`). Bila `RAJA_ONGKIR_ORIGIN_ID` belum diisi: Rp15.000 untuk subtotal < Rp300.000, selain itu gratis.
 
 Setelah Xendit memverifikasi pembayaran, worker outbox mengirim `order.paid` ke Afihub lewat `@afihub/node` (subtotal tanpa ongkir, SKU `paket-hampers` / id toples). Detail retry, refund, callback: [`backend/README.md`](backend/README.md).
 

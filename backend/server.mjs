@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Checkout } from './checkout.mjs';
-import { loadEnvironment, loadAfihubConfig, loadCatalogs, loadMerchants, loadEmailConfig, serviceRoot, brandSlug, defaultPort } from './config.mjs';
+import { loadEnvironment, loadAfihubConfig, loadCatalogs, loadMerchants, loadEmailConfig, loadShippingConfig, serviceRoot, brandSlug, defaultPort } from './config.mjs';
 
 export function createApp(checkout) {
   return createServer(createHandler(checkout));
@@ -49,6 +49,16 @@ export function createHandler(checkout) {
       if (req.method === 'POST' && url.pathname === '/api/v1/webhooks/xendit/invoice') {
         return json(res, 200, { success: true, data: await checkout.callback(await body(req), req.headers['x-callback-token']) });
       }
+      // Ongkir RajaOngkir: key tetap di server, browser hanya menerima hasil yang sudah difilter.
+      if (req.method === 'GET' && url.pathname === '/api/v1/storefront/shipping/config') {
+        return json(res, 200, { success: true, data: checkout.shippingStatus(url.searchParams.get('brand_slug')) });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/v1/storefront/shipping/destinations') {
+        return json(res, 200, { success: true, data: await checkout.shippingDestinations(url.searchParams.get('brand_slug'), url.searchParams.get('q'), { ip: req.socket.remoteAddress }) });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/v1/storefront/shipping/rates') {
+        return json(res, 200, { success: true, data: await checkout.shippingRates(await body(req), { ip: req.socket.remoteAddress }) });
+      }
       const match = url.pathname.match(/^\/api\/v1\/storefront\/orders\/([a-zA-Z0-9-]+)(\/status)?$/);
       if (match && req.method === 'GET' && !match[2]) {
         const token = (req.headers.authorization || '').replace(/^Bearer /, '');
@@ -73,7 +83,7 @@ export async function createCheckout(dbPath = resolve(serviceRoot, process.env.S
   const checkout = new Checkout({ dbPath, catalogs: await loadCatalogs(), merchants: loadMerchants,
     apiKey: process.env.STOREFRONT_XENDIT_API_KEY,
     callbackToken: process.env.STOREFRONT_XENDIT_CALLBACK_TOKEN || '', adminToken: process.env.STOREFRONT_ADMIN_TOKEN || '',
-    afihubUrl: config?.url || '', email: loadEmailConfig() });
+    afihubUrl: config?.url || '', email: loadEmailConfig(), shipping: loadShippingConfig() });
   if (checkout.db.prepare('SELECT COUNT(*) AS n FROM orders WHERE brand<>?').get(brandSlug).n) {
     checkout.close();
     throw new Error('Database berisi pesanan brand lain. Gunakan database milik brand ini.');

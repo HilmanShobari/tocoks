@@ -1,5 +1,6 @@
 import { createAfihubClient, AfihubError } from './afihub/client.mjs';
 import { sendResend, customerEmail, adminEmail, isEmail } from './email.mjs';
+import { Shipping } from './shipping.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { chmodSync } from 'node:fs';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -9,7 +10,7 @@ export const sameSecret = (a, b) => Boolean(a && b) && timingSafeEqual(Buffer.fr
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 
 export class Checkout {
-  constructor({ dbPath, catalogs, merchants, apiKey, callbackToken = '', adminToken = '', afihubUrl, fetchImpl = fetch, email = {} }) {
+  constructor({ dbPath, catalogs, merchants, apiKey, callbackToken = '', adminToken = '', afihubUrl, fetchImpl = fetch, email = {}, shipping = {} }) {
     this.db = new DatabaseSync(dbPath);
     this.catalogs = catalogs;
     this.merchants = merchants;
@@ -48,6 +49,7 @@ export class Checkout {
       try { chmodSync(file, 0o600); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
+    this.shipping = new Shipping({ db: this.db, fetchImpl, ...shipping });
     this.db.prepare("UPDATE outbox SET next_attempt=0 WHERE delivered=0 AND last_error LIKE '%_requires_fix'").run();
     this.db.prepare("UPDATE email_outbox SET next_attempt=0 WHERE sent=0 AND last_error LIKE '%_requires_fix'").run();
   }
@@ -84,17 +86,17 @@ export class Checkout {
     }
   }
 
-  async create(input, context = {}) {
-    if (!this.apiKey || !this.apiKey.startsWith('xnd_development_')) fail('Checkout dummy membutuhkan Xendit secret key TEST di server (STOREFRONT_XENDIT_API_KEY).', 503);
-    this.consumeCheckoutQuota(context.ip);
-    const catalog = this.catalogs[input.brand_slug];
+  catalog(slug) {
+    const catalog = this.catalogs[slug];
     if (!catalog) fail('Brand tidak dikenal.');
-    const merchant = await this.config(catalog.slug);
-    if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.checkout_key || '')) fail('checkout_key wajib berupa ID unik per percobaan checkout.');
-    if (!Array.isArray(input.items) || !input.items.length || input.items.length > 30) fail('Keranjang tidak valid.');
+    return catalog;
+  }
+
+  parseItems(catalog, rawItems) {
+    if (!Array.isArray(rawItems) || !rawItems.length || rawItems.length > 30) fail('Keranjang tidak valid.');
     const seen = new Set();
     const jarProducts = catalog.products.filter(product => product.kind !== 'hampers');
-    const items = input.items.map(item => {
+    return rawItems.map(item => {
       const product = catalog.products.find(product => product.id === item.product_id);
       if (!product || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99) fail('Produk atau jumlah tidak valid.');
       let lineKey = product.id;
@@ -116,6 +118,50 @@ export class Checkout {
       return { product_id: product.id, name, quantity: item.quantity, unit_price: product.price, gross_amount: product.price * item.quantity,
         ...(jars ? { jars, line_key: lineKey } : {}) };
     });
+  }
+
+  // Berat kirim (gram) dihitung server dari katalog, bukan dari browser.
+  weightOf(catalog, items) {
+    return items.reduce((sum, item) => {
+      const product = catalog.products.find(product => product.id === item.product_id);
+      return sum + (product.shipWeight || catalog.shipWeight || 1000) * item.quantity;
+    }, 0);
+  }
+
+  shippingStatus(slug) {
+    this.catalog(slug);
+    return { enabled: this.shipping.enabled };
+  }
+
+  async shippingDestinations(slug, query, context = {}) {
+    this.catalog(slug);
+    return this.shipping.searchDestinations(query, context.ip);
+  }
+
+  async shippingRates(input, context = {}) {
+    const catalog = this.catalog(input?.brand_slug);
+    const items = this.parseItems(catalog, input.items);
+    return this.shipping.rates(input.destination_id, this.weightOf(catalog, items), context.ip);
+  }
+
+  // Pilihan kurir dari browser hanya berupa ID; harga selalu diambil ulang dari RajaOngkir/cache server.
+  parseShippingChoice(raw) {
+    const choice = raw || {};
+    if (!Number.isInteger(choice.destination_id) || choice.destination_id < 1) fail('Pilih kecamatan/kelurahan tujuan pengiriman.');
+    if (typeof choice.courier !== 'string' || !/^[a-z]{2,20}$/.test(choice.courier) || typeof choice.service !== 'string' || !choice.service || choice.service.length > 60) fail('Pilih kurir pengiriman.');
+    const label = typeof choice.destination_label === 'string' ? choice.destination_label.trim().slice(0, 200) : '';
+    return { destination_id: choice.destination_id, courier: choice.courier, service: choice.service, destination_label: label,
+      expected_cost: Number.isInteger(choice.cost) ? choice.cost : undefined };
+  }
+
+  async create(input, context = {}) {
+    if (!this.apiKey || !this.apiKey.startsWith('xnd_development_')) fail('Checkout dummy membutuhkan Xendit secret key TEST di server (STOREFRONT_XENDIT_API_KEY).', 503);
+    this.consumeCheckoutQuota(context.ip);
+    const catalog = this.catalog(input.brand_slug);
+    const merchant = await this.config(catalog.slug);
+    if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.checkout_key || '')) fail('checkout_key wajib berupa ID unik per percobaan checkout.');
+    const items = this.parseItems(catalog, input.items);
+
     const customer = input.customer || {};
     for (const [field, max] of Object.entries({ name: 120, email: 254, phone: 30, address: 500 })) {
       if (typeof customer[field] !== 'string' || !customer[field].trim() || customer[field].length > max) fail(`Data ${field} tidak valid.`);
@@ -127,7 +173,9 @@ export class Checkout {
     if (returnUrl.origin !== storeOrigin || returnUrl.pathname !== '/checkout/result' || returnUrl.username || returnUrl.password) fail('Alamat kembali harus milik website brand.');
     const sessionToken = input.session_token ?? '';
     if (typeof sessionToken !== 'string' || sessionToken.length > 256 || (sessionToken && !/^[a-zA-Z0-9_-]+$/.test(sessionToken))) fail('ID klik tidak valid.');
-    const requestHash = sha(JSON.stringify({ items, customer, sessionToken, storeOrigin }));
+    const choice = this.shipping.enabled ? this.parseShippingChoice(input.shipping) : null;
+    const requestHash = sha(JSON.stringify({ items, customer, sessionToken, storeOrigin,
+      ...(choice ? { shipping: [choice.destination_id, choice.courier, choice.service] } : {}) }));
     let order;
     const existing = this.db.prepare('SELECT * FROM orders WHERE brand=? AND checkout_key=?').get(catalog.slug, input.checkout_key);
     if (existing) {
@@ -135,16 +183,29 @@ export class Checkout {
       if (!sameSecret(existing.token_hash, sha(input.order_token || ''))) fail('Token pesanan wajib untuk mengulang checkout.', 403);
       order = JSON.parse(existing.data);
     } else {
-      const subtotal = items.reduce((sum, item) => sum + item.gross_amount, 0);
-      const shipping = subtotal >= 300000 ? 0 : 15000;
       const token = input.order_token;
       if (typeof token !== 'string' || !/^[a-zA-Z0-9-]{32,128}$/.test(token)) fail('Token pesanan tidak valid.');
+      const subtotal = items.reduce((sum, item) => sum + item.gross_amount, 0);
+      // Aturan lama hanya dipakai bila RajaOngkir belum dikonfigurasi (RAJA_ONGKIR_ORIGIN_ID kosong).
+      let shipping = subtotal >= 300000 ? 0 : 15000;
+      let shippingDetail;
+      const orderCustomer = { ...customer };
+      if (choice) {
+        const quote = await this.shipping.quote(choice.destination_id, this.weightOf(catalog, items), choice.courier, choice.service);
+        if (choice.expected_cost !== undefined && choice.expected_cost !== quote.cost) fail('Ongkir untuk kurir ini berubah. Periksa ulang total lalu bayar.', 409);
+        const label = this.shipping.labelFor(choice.destination_id) || choice.destination_label;
+        if (!label) fail('Pilih ulang kecamatan/kelurahan tujuan pengiriman.');
+        shipping = quote.cost;
+        shippingDetail = { provider: 'rajaongkir', destination_id: choice.destination_id, destination_label: label, courier: quote.courier,
+          courier_name: quote.courier_name, service: quote.service, description: quote.description, etd: quote.etd, weight_grams: quote.weight_grams, cost: quote.cost };
+        orderCustomer.city = label;
+      }
       returnUrl.search = '';
       returnUrl.hash = '';
-      order = { id: randomUUID(), brand_slug: catalog.slug, customer, items, afihub_click_id: sessionToken, session_token: sessionToken,
+      order = { id: randomUUID(), brand_slug: catalog.slug, customer: orderCustomer, items, afihub_click_id: sessionToken, session_token: sessionToken,
         merchant_id: merchant.merchant_id || '', customer_fingerprint: sha(customer.email.trim().toLowerCase()),
         customer_ip: context.ip || '', customer_user_agent: context.userAgent || '',
-        subtotal, shipping, total: subtotal + shipping, currency: 'IDR', status: 'creating',
+        subtotal, shipping, ...(shippingDetail ? { shipping_detail: shippingDetail } : {}), total: subtotal + shipping, currency: 'IDR', status: 'creating',
         invoice_id: '', invoice_url: '', return_url: returnUrl.href, created_at: new Date().toISOString() };
       returnUrl.searchParams.set('order_id', order.id);
       order.return_url = returnUrl.href;
@@ -182,7 +243,7 @@ export class Checkout {
           description: `${order.brand_slug} — ${order.id}`, payer_email: order.customer.email, should_send_email: false,
           success_redirect_url: order.return_url, failure_redirect_url: order.return_url,
           items: order.items.map(item => ({ name: item.name, price: item.unit_price, quantity: item.quantity })),
-          fees: order.shipping ? [{ type: 'Pengiriman', value: order.shipping }] : [],
+          fees: order.shipping ? [{ type: order.shipping_detail ? `Ongkir ${order.shipping_detail.courier.toUpperCase()} ${order.shipping_detail.service}` : 'Pengiriman', value: order.shipping }] : [],
         }),
       });
       if (!invoice.id || !invoice.invoice_url || invoice.external_id !== order.id || Number(invoice.amount) !== order.total || invoice.currency !== 'IDR') fail('Invoice tidak cocok dengan pesanan.', 502);
@@ -204,6 +265,7 @@ export class Checkout {
     const sync = this.db.prepare('SELECT COUNT(*) AS pending FROM outbox WHERE order_id=? AND delivered=0').get(order.id);
     return { order_id: order.id, brand_slug: order.brand_slug, status: order.status, invoice_url: order.invoice_url,
       subtotal: order.subtotal, shipping: order.shipping, total: order.total, currency: order.currency,
+      ...(order.shipping_detail ? { courier: `${order.shipping_detail.courier.toUpperCase()} ${order.shipping_detail.service}` } : {}),
       afihub_sync: sync.pending ? 'pending' : ['paid', 'fulfilled', 'completed', 'refunded', 'cancelled'].includes(order.status) ? 'sent' : 'waiting_payment' };
   }
 
