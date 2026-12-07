@@ -14,13 +14,26 @@ const EXCLUDED_SERVICE = /dangerous|valuable|kargo|cargo|trucking|\bjtr\b|gokil|
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 
+// Nilai env sering tertempel dengan kutip, spasi, atau ikut "NAMA=" dari .env (mis. di dashboard hosting).
+const cleanEnv = (value, name) => String(value ?? '').trim().replace(new RegExp(`^${name}\\s*=\\s*`), '').trim().replace(/^(['"])(.*)\1$/s, '$2').trim();
+
 export function loadShippingConfig(env = process.env) {
+  const read = name => cleanEnv(env[name], name);
   return {
-    apiKey: env.RAJA_ONGKIR_API_KEY || '',
-    originId: (env.RAJA_ONGKIR_ORIGIN_ID || '').trim(),
-    couriers: (env.RAJA_ONGKIR_COURIERS || DEFAULT_COURIERS).trim(),
-    upstreamPerHour: Number(env.RAJA_ONGKIR_MAX_CALLS_PER_HOUR) || DEFAULT_UPSTREAM_PER_HOUR,
+    apiKey: read('RAJA_ONGKIR_API_KEY'),
+    originId: read('RAJA_ONGKIR_ORIGIN_ID'),
+    couriers: read('RAJA_ONGKIR_COURIERS').toLowerCase() || DEFAULT_COURIERS,
+    upstreamPerHour: Number(read('RAJA_ONGKIR_MAX_CALLS_PER_HOUR')) || DEFAULT_UPSTREAM_PER_HOUR,
   };
+}
+
+/** Nama env RajaOngkir yang belum valid (tanpa nilainya), untuk log server. */
+export function shippingConfigIssues(config) {
+  const issues = [];
+  if (!config.apiKey) issues.push('RAJA_ONGKIR_API_KEY kosong');
+  if (!/^\d{1,9}$/.test(config.originId)) issues.push(config.originId ? 'RAJA_ONGKIR_ORIGIN_ID bukan angka' : 'RAJA_ONGKIR_ORIGIN_ID kosong');
+  if (!/^[a-z]+(:[a-z]+)*$/.test(config.couriers)) issues.push('RAJA_ONGKIR_COURIERS tidak valid');
+  return issues;
 }
 
 export const normalizeQuery = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();

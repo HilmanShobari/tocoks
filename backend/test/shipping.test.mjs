@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Checkout } from '../checkout.mjs';
 import { createApp } from '../server.mjs';
 import { loadCatalogs, brandSlug, defaultStoreUrl } from '../config.mjs';
-import { loadShippingConfig } from '../shipping.mjs';
+import { loadShippingConfig, shippingConfigIssues } from '../shipping.mjs';
 
 // Khusus brand ini: 1 Paket Hampers (1.800 g) + 1 toples (500 g) = 2.300 g.
 const sampleItems = () => [{ product_id: 'paket-hampers', quantity: 1, jars: ['nastar-klasik', 'sago-matcha', 'palm-sugar-cheese'] }, { product_id: 'nastar-klasik', quantity: 1 }];
@@ -147,4 +147,15 @@ test('konfigurasi env: nama variabel RajaOngkir', () => {
   assert.equal(config.apiKey, 'k');
   assert.equal(config.originId, '17485');
   assert.match(config.couriers, /^[a-z:]+$/);
+});
+
+test('konfigurasi env: salah tempel di dashboard hosting tetap terbaca, masalah dilaporkan tanpa nilai', () => {
+  const config = loadShippingConfig({ RAJA_ONGKIR_API_KEY: ' "abc123" \n', RAJA_ONGKIR_ORIGIN_ID: 'RAJA_ONGKIR_ORIGIN_ID="17673"', RAJA_ONGKIR_COURIERS: ' JNE:Pos ' });
+  assert.equal(config.apiKey, 'abc123');
+  assert.equal(config.originId, '17673');
+  assert.equal(config.couriers, 'jne:pos');
+  assert.deepEqual(shippingConfigIssues(config), []);
+  const bad = shippingConfigIssues(loadShippingConfig({ RAJA_ONGKIR_ORIGIN_ID: 'Cakung' }));
+  assert.deepEqual(bad, ['RAJA_ONGKIR_API_KEY kosong', 'RAJA_ONGKIR_ORIGIN_ID bukan angka']);
+  assert.ok(!bad.join().includes('Cakung'));
 });

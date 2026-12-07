@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Checkout } from './checkout.mjs';
 import { loadEnvironment, loadAfihubConfig, loadCatalogs, loadMerchants, loadEmailConfig, loadShippingConfig, serviceRoot, brandSlug, defaultPort } from './config.mjs';
+import { shippingConfigIssues } from './shipping.mjs';
 
 export function createApp(checkout) {
   return createServer(createHandler(checkout));
@@ -76,6 +77,14 @@ export function createHandler(checkout) {
   };
 }
 
+// Log status ongkir (hanya nama env, tanpa nilai) agar salah isi env di hosting mudah dilacak.
+function logShippingConfig() {
+  if (!process.env.VERCEL && !Object.keys(process.env).some(name => name.startsWith('RAJA_ONGKIR_'))) return;
+  const issues = shippingConfigIssues(loadShippingConfig());
+  if (issues.length) console.warn(`Ongkir otomatis nonaktif: ${issues.join('; ')}.`);
+  else console.log('Ongkir otomatis RajaOngkir aktif.');
+}
+
 export async function createCheckout(dbPath = resolve(serviceRoot, process.env.STOREFRONT_DB_PATH || 'data/orders.sqlite')) {
   loadEnvironment();
   const config = loadAfihubConfig();
@@ -84,6 +93,7 @@ export async function createCheckout(dbPath = resolve(serviceRoot, process.env.S
     apiKey: process.env.STOREFRONT_XENDIT_API_KEY,
     callbackToken: process.env.STOREFRONT_XENDIT_CALLBACK_TOKEN || '', adminToken: process.env.STOREFRONT_ADMIN_TOKEN || '',
     afihubUrl: config?.url || '', email: loadEmailConfig(), shipping: loadShippingConfig() });
+  logShippingConfig();
   if (checkout.db.prepare('SELECT COUNT(*) AS n FROM orders WHERE brand<>?').get(brandSlug).n) {
     checkout.close();
     throw new Error('Database berisi pesanan brand lain. Gunakan database milik brand ini.');
