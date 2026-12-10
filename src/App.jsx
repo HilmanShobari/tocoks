@@ -66,6 +66,10 @@ function KitchenStrip() {
         <p>Dikirim H+3 setelah pembayaran.</p>
       </div>
       <div>
+        <span className="fact-label">Pembatalan</span>
+        <p>PO yang sudah dibayar tidak bisa dibatalkan.</p>
+      </div>
+      <div>
         <span className="fact-label">WhatsApp</span>
         <p><a href={whatsappLink("Halo TOCOK'S, saya mau pesan kue.")} target="_blank" rel="noreferrer">{brand.whatsappDisplay}</a></p>
       </div>
@@ -300,6 +304,7 @@ function CheckoutPage({ cartApi }) {
             )}
             {live && <CourierOptions shipping={shipping} />}
             {error && <p className="form-error" role="alert">{error}</p>}
+            <p className="cancel-note"><strong>Pesanan final setelah dibayar.</strong> Kue dipanggang khusus untukmu, jadi PO yang sudah dibayar tidak bisa dibatalkan lewat website. Cek ulang pesanan dan alamat sebelum membayar.</p>
             <button className="button button-cream button-block" type="submit" disabled={pending || !lines.length || totals.shipping === null}>
               {pending ? 'Menyiapkan invoice…' : totals.shipping === null ? 'Pilih kurir dulu' : 'Bayar ' + formatPrice(totals.total)}
             </button>
@@ -407,7 +412,7 @@ function ResultPage({ onPaid }) {
         <h1>{paid ? 'Terima kasih! Kuemu segera kami kemas.' : reversed ? 'Pesanan dibatalkan atau dikembalikan.' : expired ? 'Invoice sudah kedaluwarsa.' : failed ? 'Pembayaran belum berhasil.' : 'Pesananmu sedang diproses.'}</h1>
         <p className="serif-line">
           {paid
-            ? 'Pembayaran sudah kami terima dan bukti pesanan dikirim ke emailmu. Kue dipanggang fresh dan dikirim H+3.'
+            ? 'Pembayaran sudah kami terima dan bukti pesanan dikirim ke emailmu. Kue dipanggang fresh dan dikirim H+3. Pesanan yang sudah dibayar tidak bisa dibatalkan lewat website; ada kendala, chat kami di WhatsApp.'
             : reversed
               ? 'Status pengembalian atau pembatalan sudah dicatat oleh toko.'
               : expired

@@ -96,13 +96,13 @@ export function customerEmail(order, brand) {
     <div style="margin-top:22px">${heading('Dikirim ke')}</div>
     <p style="margin:0;${sans};font-size:14px;line-height:1.6;color:${CREAM}">${esc(addressText(order))}</p>
     ${note ? `<p style="margin:8px 0 0;${sans};font-size:13px;line-height:1.6;color:${DIM}">Catatan: ${esc(note)}</p>` : ''}
-    <p style="margin:22px 0 0;${sans};font-size:14px;line-height:1.6;color:${DIM}">Kami akan mengabari nomor resi lewat WhatsApp. Simpan email ini sebagai bukti pembayaran.</p>
+    <p style="margin:22px 0 0;${sans};font-size:14px;line-height:1.6;color:${DIM}">Kami akan mengabari nomor resi lewat WhatsApp. Simpan email ini sebagai bukti pembayaran. Pesanan yang sudah dibayar tidak bisa dibatalkan lewat website; ada kendala, chat kami di WhatsApp.</p>
     ${button(wa, 'Chat ' + brand.name)}`;
   const text = [`Terima kasih, ${name}! Pesanan ${brand.name} #${code} sudah dibayar (${paidAt(order)}).`, '',
     ...order.items.map(item => `- ${item.name} — ${item.quantity} × ${rupiah(item.unit_price)} = ${rupiah(item.gross_amount)}`),
     `Subtotal: ${rupiah(order.subtotal)}`, `Ongkir${courierText(order)}: ${order.shipping ? rupiah(order.shipping) : 'Gratis'}`, `Total dibayar: ${rupiah(order.total)}`, '',
     `Dikirim ke: ${addressText(order)}`, ...(note ? [`Catatan: ${note}`] : []), '',
-    `Kue dipanggang fresh dan dikirim ${SHIP_DAYS} setelah pembayaran. Nomor resi dikabari via WhatsApp.`, `Chat ${brand.name}: ${wa}`].join('\n');
+    `Kue dipanggang fresh dan dikirim ${SHIP_DAYS} setelah pembayaran. Nomor resi dikabari via WhatsApp.`, 'Pesanan yang sudah dibayar tidak bisa dibatalkan lewat website; ada kendala, chat kami di WhatsApp.', `Chat ${brand.name}: ${wa}`].join('\n');
   return { subject: `Terima kasih! Pesanan ${brand.name} #${code} sudah dibayar`, html: layout(brand, `Pesanan #${code} sudah dibayar — dikirim ${SHIP_DAYS}.`, body), text };
 }
 
