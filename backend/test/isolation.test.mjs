@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Checkout } from '../checkout.mjs';
 import { createApp } from '../server.mjs';
 import { loadCatalogs, loadMerchants, brandSlug } from '../config.mjs';
+import { FakePayments } from './fake-payments.mjs';
 
 test('merchant config comes from explicit backend env, not legacy merchant JSON', async () => {
   const before = { ...process.env };
@@ -23,9 +24,9 @@ test('merchant config comes from explicit backend env, not legacy merchant JSON'
   }
 });
 
-test('single-brand HTTP backend rejects foreign checkout and foreign CORS origin before Xendit', async t => {
-  const checkout = new Checkout({ dbPath: ':memory:', catalogs: await loadCatalogs(), merchants: async () => ({}), apiKey: 'xnd_development_test',
-    fetchImpl: async () => { throw new Error('Xendit must never be called for another brand'); } });
+test('single-brand HTTP backend rejects foreign checkout and foreign CORS origin before payment provider', async t => {
+  const checkout = new Checkout({ dbPath: ':memory:', catalogs: await loadCatalogs(), merchants: async () => ({}), payments: new FakePayments(),
+    fetchImpl: async () => { throw new Error('Payment provider must never be called for another brand'); } });
   t.after(() => checkout.close());
   const server = createApp(checkout);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

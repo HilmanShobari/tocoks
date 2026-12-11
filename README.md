@@ -1,6 +1,6 @@
 # TOCOK'S
 
-Vite + React storefront untuk **TOCOK'S — Premium Homemade Cookies**: web scroll sinematik dengan nastar raksasa yang terbelah, lalu berganti menjadi Choco Coconut Cheese, Palm Sugar Cheese, dan Sago Matcha. Diakhiri konfigurator **Paket Hampers** (3 toples, Rp290.000) dan checkout Xendit.
+Vite + React storefront untuk **TOCOK'S — Premium Homemade Cookies**: web scroll sinematik dengan nastar raksasa yang terbelah, lalu berganti menjadi Choco Coconut Cheese, Palm Sugar Cheese, dan Sago Matcha. Diakhiri konfigurator **Paket Hampers** (3 toples, Rp290.000) dan checkout QRIS / VA BNI (QoinHub).
 
 Desain, keputusan, dan aset ada di [`PRD.md`](PRD.md) dan [`design/`](design/).
 
@@ -47,23 +47,31 @@ Pola sama dengan `lari-studio`.
 
 - **Frontend `.env`**: `VITE_AFIHUB_MERCHANT_ID` = Merchant ID publik TOCOK'S dari Brand Portal Afihub. Jangan taruh secret di variabel `VITE_*`.
 - **Backend `backend/.env`**:
-  - `STOREFRONT_XENDIT_API_KEY`: secret key **TEST** Xendit (`xnd_development_...`). Key live ditolak.
-  - `STOREFRONT_XENDIT_CALLBACK_TOKEN`: opsional; status invoice juga dipolling.
+  - `QOINHUB_*`: kredensial QoinHub BI-SNAP (QRIS + VA BNI). Lihat `backend/.env.example` dan bagian Pembayaran di bawah.
   - `STOREFRONT_ADMIN_TOKEN`: token server untuk update status selesai/refund. Berbeda dengan brand lain.
   - `AFIHUB_MERCHANT_ID`, `AFIHUB_WEBHOOK_SECRET`, `AFIHUB_CONVERSION_URL`: dari Brand Portal → Website Custom → SDK. Merchant ID harus sama dengan frontend.
   - `STOREFRONT_STORE_URL=http://localhost:3021`.
 
-Tanpa tiga nilai `AFIHUB_*`, checkout TEST tetap jalan, tapi konversi ditahan di outbox sampai merchant dikonfigurasi lalu backend di-restart.
+Tanpa tiga nilai `AFIHUB_*`, checkout tetap jalan, tapi konversi ditahan di outbox sampai merchant dikonfigurasi lalu backend di-restart.
 
 ## Checkout & Paket Hampers
 
 Frontend mengirim keranjang ke `POST /api/v1/storefront/checkout`. Server menghitung ulang harga dari `src/brand.js`:
 
 - Toples satuan: `{ product_id: 'nastar-klasik', quantity }` → Rp90.000/toples.
-- Paket Hampers: `{ product_id: 'paket-hampers', quantity, jars: [3 id toples] }` → Rp290.000/paket. Isi wajib tepat 3 toples dari katalog (boleh varian sama). Nama item di invoice dan Afihub memuat isinya, mis. `Paket Hampers (Nastar Klasik ×2, Sago Matcha)`.
+- Paket Hampers: `{ product_id: 'paket-hampers', quantity, jars: [3 id toples] }` → Rp290.000/paket. Isi wajib tepat 3 toples dari katalog (boleh varian sama). Nama item di tagihan dan Afihub memuat isinya, mis. `Paket Hampers (Nastar Klasik ×2, Sago Matcha)`.
 - Ongkir dihitung RajaOngkir sesuai kelurahan tujuan, kurir pilihan, dan berat (`shipWeight` di `src/brand.js`). Bila `RAJA_ONGKIR_ORIGIN_ID` belum diisi: Rp15.000 untuk subtotal < Rp300.000, selain itu gratis.
 
-Setelah Xendit memverifikasi pembayaran, worker outbox mengirim `order.paid` ke Afihub lewat `@afihub/node` (subtotal tanpa ongkir, SKU `paket-hampers` / id toples). Detail retry, refund, callback: [`backend/README.md`](backend/README.md).
+Setelah QoinHub mengonfirmasi pembayaran (hasil query status, bukan isi notifikasi), worker outbox mengirim `order.paid` ke Afihub lewat `@afihub/node` (subtotal tanpa ongkir, SKU `paket-hampers` / id toples). Detail retry, refund, callback: [`backend/README.md`](backend/README.md).
+
+## Pembayaran QoinHub (QRIS & VA BNI)
+
+Host-to-host BI-SNAP, tanpa halaman bayar pihak ketiga:
+
+1. Pembeli memilih **QRIS** atau **Virtual Account BNI** di checkout.
+2. Backend meminta token B2B (`/ordersnap/api/v1.0/access-token/b2b`, tanda tangan SHA256withRSA dengan `QOINHUB_PRIVATE_KEY`), lalu membuat tagihan: `qr/qr-mpm-generate` atau `transfer-va/create-va` (HMAC-SHA512 dengan `QOINHUB_CLIENT_SECRET`). Nominal = subtotal + ongkir dari server.
+3. Halaman `/checkout/result` menampilkan kode QRIS / nomor VA dan memeriksa status tiap 5 detik. Backend menanyakan `qr/qr-mpm-query` / `transfer-va/status`; hanya status `00` dengan nominal cocok yang membuat pesanan lunas.
+4. Notifikasi QoinHub masuk ke `https://<domain>/api/qoinhub/v1.0/access-token/b2b`, `/api/qoinhub/v1.0/qr/qr-mpm-notify`, `/api/qoinhub/v1.0/transfer-va/payment` (daftarkan base `https://<domain>/api/qoinhub` di Web Merchant). Isi notifikasi tidak dipercaya: server selalu query ulang status.
 
 ## Integrasi Afihub
 

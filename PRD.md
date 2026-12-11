@@ -90,7 +90,7 @@ Semua kue dalam **toples kokoh 350 g**, dibuat dengan **butter Wisman**.
 | F4 | Pill navigasi varian dengan scroll-spy dan klik lompat ke section | Wajib |
 | F5 | Tombol "Masukkan ke hampers" + badge "Hampers: n dari 3", plus "Beli satuan" | Wajib |
 | F6 | Konfigurator Paket Hampers: tepat 3 toples, boleh varian sama; harga Rp290.000. Pembelian satuan Rp90.000/toples | Wajib |
-| F7 | Checkout lewat backend brand (`POST /api/v1/storefront/checkout`), Xendit TEST, atribusi `afihub_click_id` seperti brand lain | Wajib |
+| F7 | Checkout lewat backend brand (`POST /api/v1/storefront/checkout`), pembayaran QoinHub (QRIS + VA BNI), atribusi `afihub_click_id` seperti brand lain | Wajib |
 | F8 | Jejak kursor remah (desktop); dimatikan di layar sentuh | Sebaiknya |
 | F9 | PO tanpa batas waktu + email konfirmasi pembayaran ke customer & admin via Resend | Wajib |
 | F10 | Tombol "Pesan via WhatsApp" dengan pesan terisi otomatis | Sebaiknya |
@@ -125,7 +125,7 @@ Semua kue dalam **toples kokoh 350 g**, dibuat dengan **butter Wisman**.
 
 ## 11. Teknologi
 
-- Vite + React 19 (sama seperti brand dummy lain), backend `backend/` per brand (SQLite, Xendit TEST, outbox Afihub).
+- Vite + React 19 (sama seperti brand dummy lain), backend `backend/` per brand (SQLite, QoinHub BI-SNAP, outbox Afihub).
 - Animasi scroll: GSAP ScrollTrigger + `<canvas>` frame sequence; Lenis untuk smooth scroll.
 - Partikel kursor: canvas 2D ringan.
 

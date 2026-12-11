@@ -6,6 +6,7 @@ import Stage from './Stage.jsx';
 import Hampers, { whatsappLink } from './Hampers.jsx';
 import Crumbs from './Crumbs.jsx';
 import { CourierOptions, DestinationSearch, courierName, useShipping } from './Shipping.jsx';
+import { PaymentInstructions, PaymentOptions, PAYMENT_OPTIONS } from './Payment.jsx';
 import { HOLDS, TOTAL } from './sequence.js';
 
 const API_BASE = (import.meta.env.VITE_CHECKOUT_API_URL || '/api/v1').replace(/\/$/, '');
@@ -84,7 +85,7 @@ function Footer() {
       <p className="serif-line">{brand.descriptor}. Dibuat dengan butter Wisman, dikemas dalam toples 350 g.</p>
       <div className="footer-meta">
         <a href={whatsappLink("Halo TOCOK'S!")} target="_blank" rel="noreferrer">WhatsApp {brand.whatsappDisplay}</a>
-        <span>Pembayaran aman melalui Xendit</span>
+        <span>Pembayaran QRIS &amp; VA BNI melalui QoinHub</span>
         <span>© {new Date().getFullYear()} TOCOK’S</span>
       </div>
     </footer>
@@ -223,6 +224,7 @@ function CheckoutPage({ cartApi }) {
   const live = shipping.enabled === true;
   const totals = cartTotals(cart, live ? (shipping.option ? shipping.option.cost : null) : undefined);
   const [form, setForm] = useState({ name: '', email: '', phone: '', address: '', city: '', note: '' });
+  const [method, setMethod] = useState('qris');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
 
@@ -240,7 +242,7 @@ function CheckoutPage({ cartApi }) {
     try {
       const choice = live ? { destination_id: shipping.destination.id, destination_label: shipping.destination.label,
         courier: shipping.option.courier, service: shipping.option.service, cost: shipping.option.cost } : undefined;
-      const attempt = checkoutAttempt(items, { ...form, shipping: choice });
+      const attempt = checkoutAttempt(items, { ...form, shipping: choice, payment_method: method });
       const order = await requestJSON('/storefront/checkout', {
         method: 'POST',
         body: JSON.stringify({
@@ -256,6 +258,7 @@ function CheckoutPage({ cartApi }) {
             address: form.address + (live ? '' : ', ' + form.city) + (form.note.trim() ? ' — Catatan: ' + form.note.trim() : ''),
           },
           ...(choice ? { shipping: choice } : {}),
+          payment_method: method,
           return_url: window.location.origin + '/checkout/result',
         }),
       });
@@ -263,7 +266,8 @@ function CheckoutPage({ cartApi }) {
         window.sessionStorage.setItem('store-order:' + brand.slug, order.order_id);
         window.sessionStorage.setItem('store-order-token:' + brand.slug + ':' + order.order_id, attempt.order_token);
       } catch { /* URL kembali juga membawa ID pesanan. */ }
-      window.location.assign(order.invoice_url);
+      // QRIS / nomor VA ditampilkan di halaman status toko sendiri (host-to-host QoinHub).
+      window.location.assign('/checkout/result?order_id=' + encodeURIComponent(order.order_id));
     } catch (submitError) {
       setError(submitError.message || 'Checkout belum berhasil. Coba lagi.');
       setPending(false);
@@ -278,14 +282,14 @@ function CheckoutPage({ cartApi }) {
     <main className="page checkout-page">
       <div className="page-top">
         <Wordmark />
-        <span className="fact-label">Checkout aman · Xendit</span>
+        <span className="fact-label">Checkout aman · QRIS &amp; VA BNI</span>
       </div>
       <a className="text-link back-link" href="/">← Kembali ke toko</a>
       <div className="checkout-layout">
         <section>
           <p className="eyebrow">Langkah terakhir</p>
           <h1>Kirim ke mana?</h1>
-          <p className="serif-line">Isi detail penerima. Invoice pembayaran dibuka di halaman Xendit.</p>
+          <p className="serif-line">Isi detail penerima, lalu bayar dengan QRIS atau Virtual Account BNI.</p>
           <form className="checkout-form" onSubmit={submit}>
             <label>Nama lengkap<input name="name" autoComplete="name" value={form.name} onChange={update} required maxLength="120" /></label>
             <div className="form-row">
@@ -303,12 +307,13 @@ function CheckoutPage({ cartApi }) {
               </div>
             )}
             {live && <CourierOptions shipping={shipping} />}
+            <PaymentOptions value={method} onChange={setMethod} />
             {error && <p className="form-error" role="alert">{error}</p>}
             <p className="cancel-note"><strong>Pesanan final setelah dibayar.</strong> Kue dipanggang khusus untukmu, jadi PO yang sudah dibayar tidak bisa dibatalkan lewat website. Cek ulang pesanan dan alamat sebelum membayar.</p>
             <button className="button button-cream button-block" type="submit" disabled={pending || !lines.length || totals.shipping === null}>
-              {pending ? 'Menyiapkan invoice…' : totals.shipping === null ? 'Pilih kurir dulu' : 'Bayar ' + formatPrice(totals.total)}
+              {pending ? 'Menyiapkan pembayaran…' : totals.shipping === null ? 'Pilih kurir dulu' : 'Bayar ' + formatPrice(totals.total)}
             </button>
-            <p className="picker-note">Harga dan ongkir dihitung ulang oleh server toko. Pembayaran dilakukan di halaman Xendit.</p>
+            <p className="picker-note">Harga dan ongkir dihitung ulang oleh server toko. Kode QRIS atau nomor VA muncul setelah kamu menekan Bayar.</p>
           </form>
         </section>
         <aside className="order-summary">
@@ -409,27 +414,30 @@ function ResultPage({ onPaid }) {
       <Wordmark />
       <section className="result-panel">
         <p className="eyebrow">{paid ? 'Pesanan terkonfirmasi' : 'Pembaruan pembayaran'}</p>
-        <h1>{paid ? 'Terima kasih! Kuemu segera kami kemas.' : reversed ? 'Pesanan dibatalkan atau dikembalikan.' : expired ? 'Invoice sudah kedaluwarsa.' : failed ? 'Pembayaran belum berhasil.' : 'Pesananmu sedang diproses.'}</h1>
+        <h1>{paid ? 'Terima kasih! Kuemu segera kami kemas.' : reversed ? 'Pesanan dibatalkan atau dikembalikan.' : expired ? 'Waktu pembayaran habis.' : failed ? 'Pembayaran belum berhasil.' : order?.payment ? `Selesaikan pembayaran ${PAYMENT_OPTIONS.find(option => option.id === order.payment.method)?.label || ''}.` : 'Pesananmu sedang diproses.'}</h1>
         <p className="serif-line">
           {paid
             ? 'Pembayaran sudah kami terima dan bukti pesanan dikirim ke emailmu. Kue dipanggang fresh dan dikirim H+3. Pesanan yang sudah dibayar tidak bisa dibatalkan lewat website; ada kendala, chat kami di WhatsApp.'
             : reversed
               ? 'Status pengembalian atau pembatalan sudah dicatat oleh toko.'
               : expired
-                ? 'Waktu pembayaran habis. Keranjangmu masih tersimpan dan kamu bisa membuat invoice baru.'
+                ? 'Kode pembayaran sudah tidak berlaku. Keranjangmu masih tersimpan, silakan checkout lagi.'
                 : failed
-                  ? 'Xendit belum mengonfirmasi pembayaran ini. Kamu bisa mencoba checkout kembali.'
-                  : 'Status invoice Xendit sedang diperiksa. Jika kamu baru saja membayar, tunggu sebentar.'}
+                  ? 'Pembayaran belum terkonfirmasi atau tagihan gagal dibuat. Kamu bisa mencoba checkout kembali.'
+                  : order?.payment
+                    ? 'Kue dipanggang setelah pembayaran terkonfirmasi. Status di bawah diperbarui otomatis.'
+                    : 'Status pembayaran sedang diperiksa. Jika kamu baru saja membayar, tunggu sebentar.'}
         </p>
+        {order && !paid && !terminal && <PaymentInstructions order={order} />}
         {orderId && <p className="order-reference">Nomor pesanan <strong>{orderId}</strong></p>}
         {error && <p className="form-error" role="alert">{error}</p>}
-        {loading && <p className="fact-label">Memeriksa status invoice…</p>}
-        {order && !loading && <p className="fact-label">Status: {order.status}</p>}
+        {loading && !order && <p className="fact-label">Memeriksa status pembayaran…</p>}
+        {order && <p className="fact-label">Status: {({ pending: 'menunggu pembayaran', creating: 'menyiapkan tagihan', invoice_error: 'tagihan gagal dibuat', paid: 'lunas', fulfilled: 'dikemas', completed: 'selesai', expired: 'kedaluwarsa', failed: 'gagal' })[order.status] || order.status}</p>}
         <div className="picker-actions">
           {!paid && !terminal && (
             <button className="button button-ghost" type="button" onClick={() => setAttempt(value => value + 1)} disabled={loading}>Periksa status lagi</button>
           )}
-          {terminal && <a className="button button-ghost" href="/checkout">Buat invoice baru</a>}
+          {terminal && <a className="button button-ghost" href="/checkout">Checkout lagi</a>}
           <a className="button button-cream" href="/">Kembali ke toko</a>
         </div>
       </section>

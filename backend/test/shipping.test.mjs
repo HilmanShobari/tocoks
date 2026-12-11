@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Checkout } from '../checkout.mjs';
 import { createApp } from '../server.mjs';
 import { loadCatalogs, brandSlug, defaultStoreUrl } from '../config.mjs';
+import { FakePayments } from './fake-payments.mjs';
 import { loadShippingConfig, shippingConfigIssues } from '../shipping.mjs';
 
 // Khusus brand ini: 1 Paket Hampers (1.800 g) + 1 toples (500 g) = 2.300 g.
@@ -26,7 +27,7 @@ const costs = [
 async function fixture(t, { shipping = { apiKey: RO_KEY, originId: '17485' }, cost = 10000 } = {}) {
   const catalogs = await loadCatalogs();
   const calls = { search: 0, cost: 0, bodies: [] };
-  const invoices = new Map();
+  const payments = new FakePayments();
   const fetchImpl = async (url, options = {}) => {
     if (url.startsWith('https://rajaongkir.komerce.id/api/v1/')) {
       assert.equal(options.headers.key, RO_KEY);
@@ -39,25 +40,15 @@ async function fixture(t, { shipping = { apiKey: RO_KEY, originId: '17485' }, co
       calls.bodies.push(Object.fromEntries(new URLSearchParams(String(options.body))));
       return Response.json({ meta: { code: 200, status: 'success' }, data: costs.map((row, i) => i === 0 ? { ...row, cost } : row) });
     }
-    if (url.startsWith('https://api.xendit.co/')) {
-      if (options.method === 'POST') {
-        const request = JSON.parse(options.body);
-        const invoice = { id: 'inv_' + request.external_id, external_id: request.external_id, invoice_url: 'https://checkout.xendit.co/test',
-          amount: request.amount, currency: 'IDR', status: 'PENDING', fees: request.fees };
-        invoices.set(invoice.id, invoice);
-        return Response.json(invoice);
-      }
-      return Response.json([]);
-    }
     throw new Error('unexpected fetch ' + url);
   };
-  const checkout = new Checkout({ dbPath: ':memory:', catalogs, merchants: async () => ({}), apiKey: 'xnd_development_test',
+  const checkout = new Checkout({ dbPath: ':memory:', catalogs, merchants: async () => ({}), payments,
     afihubUrl: 'https://afihub.test/api/v1/webhooks/custom', fetchImpl, shipping });
   t.after(() => checkout.close());
-  return { checkout, calls, invoices, set cost(value) { cost = value; } };
+  return { checkout, calls, payments, set cost(value) { cost = value; } };
 }
 
-const order = (shipping, extra = {}) => ({ brand_slug: brandSlug, items: sampleItems(), checkout_key: randomUUID(), order_token: randomUUID(),
+const order = (shipping, extra = {}) => ({ brand_slug: brandSlug, items: sampleItems(), checkout_key: randomUUID(), order_token: randomUUID(), payment_method: 'qris',
   customer: { name: 'Pembeli', email: 'pembeli@example.test', phone: '0812', address: 'Jl. Contoh No. 1' },
   return_url: defaultStoreUrl + '/checkout/result', shipping, ...extra });
 
@@ -106,9 +97,8 @@ test('checkout memakai ongkir hasil hitung server; angka dari browser tidak dipe
   assert.equal(saved.shipping_detail.destination_label, destinations[0].label);
   assert.equal(saved.shipping_detail.weight_grams, SAMPLE_GRAMS);
   assert.equal(saved.customer.city, destinations[0].label);
-  const invoice = f.invoices.get(saved.invoice_id);
-  assert.equal(invoice.amount, SUBTOTAL + 10000);
-  assert.deepEqual(invoice.fees, [{ type: 'Ongkir JNE REG', value: 10000 }]);
+  // Tagihan QoinHub = subtotal + ongkir dari server.
+  assert.equal(f.payments.records.get(saved.id).total, SUBTOTAL + 10000);
 });
 
 test('ongkir berubah setelah cache kedaluwarsa: checkout menolak sampai pembeli melihat harga baru', async t => {

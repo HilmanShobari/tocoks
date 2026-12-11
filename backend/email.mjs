@@ -72,7 +72,7 @@ function layout(brand, preheader, body) {
     </td></tr>
     <tr><td style="padding:28px">${body}</td></tr>
     <tr><td align="center" style="padding:18px 28px;border-top:1px solid ${LINE};${sans};font-size:12px;color:${DIM};line-height:1.6">
-      ${esc(brand.tagline)}<br>WhatsApp ${esc(brand.whatsappDisplay)} · Pembayaran aman melalui Xendit
+      ${esc(brand.tagline)}<br>WhatsApp ${esc(brand.whatsappDisplay)} · Pembayaran QRIS &amp; VA BNI via QoinHub
     </td></tr>
   </table>
 </td></tr></table></body></html>`;
@@ -106,6 +106,13 @@ export function customerEmail(order, brand) {
   return { subject: `Terima kasih! Pesanan ${brand.name} #${code} sudah dibayar`, html: layout(brand, `Pesanan #${code} sudah dibayar — dikirim ${SHIP_DAYS}.`, body), text };
 }
 
+// Metode + nomor referensi QoinHub (untuk rekonsiliasi admin di dashboard QoinHub).
+function paymentText(order) {
+  const payment = order.payment || {};
+  const label = payment.method === 'va_bni' ? `VA ${payment.bank || 'BNI'} ${payment.va_number || ''}`.trim() : payment.method === 'qris' ? 'QRIS' : '-';
+  return payment.provider_reference ? `${label} · ref ${payment.provider_reference}` : label;
+}
+
 export function adminEmail(order, brand) {
   const code = orderCode(order);
   const c = order.customer;
@@ -120,7 +127,7 @@ export function adminEmail(order, brand) {
     ['Dibayar', esc(paidAt(order))],
     ['Kirim', `${SHIP_DAYS} setelah pembayaran`],
     ['ID pesanan', `<span style="font-family:monospace">${esc(order.id)}</span>`],
-    ['Invoice Xendit', `<span style="font-family:monospace">${esc(order.invoice_id)}</span>`],
+    ['Pembayaran', esc(paymentText(order))],
     ['Afiliasi', order.session_token ? 'Ya — klik afiliasi Afihub' : 'Tidak'],
   ].map(([label, value]) => `<tr><td valign="top" style="padding:6px 12px 6px 0;${sans};font-size:13px;color:${DIM};white-space:nowrap">${label}</td><td style="padding:6px 0;${sans};font-size:14px;color:${CREAM};line-height:1.5">${value}</td></tr>`).join('');
   const body = `
@@ -132,7 +139,7 @@ export function adminEmail(order, brand) {
     <p style="margin:20px 0 0;${sans};font-size:13px;color:${DIM}">Balas email ini untuk langsung menghubungi pelanggan.</p>`;
   const text = [`Pesanan baru dibayar: #${code} · ${rupiah(order.total)}`, '', `Nama: ${name}`, `Email: ${field(c.email, 254)}`, `WhatsApp: ${field(c.phone, 30)}`,
     `Alamat: ${addressText(order)}`, ...(note ? [`Catatan: ${note}`] : []), `Dibayar: ${paidAt(order)}`, `Kirim: ${SHIP_DAYS} setelah pembayaran`,
-    `ID pesanan: ${order.id}`, `Invoice Xendit: ${order.invoice_id}`, '',
+    `ID pesanan: ${order.id}`, `Pembayaran: ${paymentText(order)}`, '',
     ...order.items.map(item => `- ${item.name} — ${item.quantity} × ${rupiah(item.unit_price)} = ${rupiah(item.gross_amount)}`),
     `Subtotal: ${rupiah(order.subtotal)}`, `Ongkir${courierText(order)}: ${order.shipping ? rupiah(order.shipping) : 'Gratis'}`, `Total: ${rupiah(order.total)}`].join('\n');
   return { subject: `[Pesanan dibayar] #${code} · ${rupiah(order.total)} · ${name}`, html: layout(brand, `${name} membayar ${rupiah(order.total)}.`, body), text };

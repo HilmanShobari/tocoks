@@ -3,38 +3,27 @@ import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import { Checkout } from '../checkout.mjs';
 import { loadCatalogs, brandSlug, defaultStoreUrl } from '../config.mjs';
+import { FakePayments } from './fake-payments.mjs';
 
 const merchant = { merchant_id: randomUUID(), secret_key: 'tocoks-secret' };
 
 async function fixture(t) {
   const catalogs = await loadCatalogs();
-  const invoices = new Map();
+  const payments = new FakePayments();
   const delivered = [];
   const fetchImpl = async (url, options) => {
-    if (url.startsWith('https://api.xendit.co/')) {
-      if (options.method === 'POST') {
-        const request = JSON.parse(options.body);
-        const invoice = { id: 'inv_' + request.external_id, external_id: request.external_id, invoice_url: 'https://checkout.xendit.co/test',
-          amount: request.amount, currency: 'IDR', status: 'PENDING', items: request.items };
-        invoices.set(invoice.id, invoice);
-        return Response.json(invoice);
-      }
-      const path = new URL(url);
-      if (path.search) return Response.json([...invoices.values()].filter(invoice => invoice.external_id === path.searchParams.get('external_id')));
-      return Response.json(invoices.get(decodeURIComponent(path.pathname.split('/').at(-1))));
-    }
     const expected = createHmac('sha256', merchant.secret_key).update(options.body).digest('hex');
     assert.equal(options.headers['X-AfiHub-Signature'], 'sha256=' + expected);
     delivered.push(JSON.parse(options.body));
     return Response.json({ success: true, data: { status: 'pending' } });
   };
   const checkout = new Checkout({ dbPath: ':memory:', catalogs, merchants: async () => ({ [brandSlug]: merchant }),
-    apiKey: 'xnd_development_test', callbackToken: 'cb', afihubUrl: 'https://afihub.test/api/v1/webhooks/custom', fetchImpl });
+    payments, afihubUrl: 'https://afihub.test/api/v1/webhooks/custom', fetchImpl });
   t.after(() => checkout.close());
-  return { checkout, invoices, delivered };
+  return { checkout, payments, delivered };
 }
 
-const base = items => ({ brand_slug: brandSlug, items, checkout_key: randomUUID(), order_token: randomUUID(), session_token: 'click_tocoks',
+const base = items => ({ brand_slug: brandSlug, items, checkout_key: randomUUID(), order_token: randomUUID(), session_token: 'click_tocoks', payment_method: 'qris',
   customer: { name: 'Pembeli', email: 'pembeli@example.test', phone: '0812', address: 'Jl. Kenanga 17, Bandung' },
   return_url: defaultStoreUrl + '/checkout/result' });
 
@@ -71,10 +60,8 @@ test('hampers berbeda boleh digabung dengan toples satuan; komisi tanpa ongkir d
     { product_id: 'paket-hampers', quantity: 1, jars: ['sago-matcha', 'nastar-klasik', 'sago-matcha'] },
     { product_id: 'paket-hampers', quantity: 1, jars: ['nastar-klasik', 'sago-matcha', 'sago-matcha'] },
   ])), /tidak valid/);
-  const order = f.checkout.get(result.order_id);
-  const invoice = f.invoices.get(order.invoice_id);
-  Object.assign(invoice, { status: 'PAID', paid_amount: invoice.amount });
-  await f.checkout.callback(invoice, 'cb');
+  f.payments.paid(result.order_id);
+  await f.checkout.notify({ originalPartnerReferenceNo: result.order_id });
   await f.checkout.tick();
   const sent = f.delivered[0];
   assert.equal(sent.amount, result.subtotal);

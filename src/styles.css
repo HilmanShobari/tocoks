@@ -532,6 +532,19 @@ button { font: inherit; color: inherit; }
 .checkout-form input:focus,
 .checkout-form textarea:focus { outline: none; border-color: var(--gold); }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.payment-box { display: grid; gap: 18px; margin: 26px 0 8px; padding: 22px; border: 1px solid var(--cream-faint); border-radius: 18px; background: rgba(251, 241, 220, 0.04); max-width: 560px; }
+.payment-head { display: grid; gap: 4px; }
+.payment-head strong { font-family: var(--display, inherit); font-size: clamp(30px, 6vw, 40px); color: var(--cream); line-height: 1.1; }
+.payment-head small { color: var(--cream-dim); font-size: 14px; }
+.qris-box { display: grid; justify-items: center; gap: 12px; margin: 0; }
+.qris-box img, .qris-placeholder { width: min(280px, 100%); height: auto; aspect-ratio: 1; border-radius: 14px; background: #fff; }
+.qris-box figcaption { font-size: 14px; line-height: 1.5; color: var(--cream-dim); text-align: center; max-width: 42ch; }
+.va-box { display: grid; gap: 10px; }
+.va-number { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.va-number strong { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: clamp(22px, 5.4vw, 30px); letter-spacing: 0.04em; color: var(--cream); word-break: break-all; }
+.va-number .button { padding: 10px 18px; }
+.va-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; color: var(--cream-dim); }
+.payment-list { margin-top: 4px; }
 .cancel-note { margin: 0; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--cream-faint); font-size: 14px; line-height: 1.5; color: var(--cream-dim); }
 .cancel-note strong { color: var(--cream); }
 .form-error { margin: 0; padding: 12px 16px; border-radius: 12px; background: rgba(179, 83, 58, 0.18); color: #ffc7b8; }

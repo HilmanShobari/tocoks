@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { Checkout } from './checkout.mjs';
 import { loadEnvironment, loadAfihubConfig, loadCatalogs, loadMerchants, loadEmailConfig, loadShippingConfig, serviceRoot, brandSlug, defaultPort } from './config.mjs';
 import { shippingConfigIssues } from './shipping.mjs';
+import { Qoinhub, loadQoinhubConfig, qoinhubConfigIssues } from './qoinhub.mjs';
 
 export function createApp(checkout) {
   return createServer(createHandler(checkout));
@@ -27,9 +28,41 @@ export function createHandler(checkout) {
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
     catch { throw Object.assign(new Error('JSON tidak valid.'), { status: 400 }); }
   }
+  // Endpoint SNAP yang dipanggil QoinHub: balasan wajib berformat SNAP (responseCode/responseMessage).
+  async function snapInbound(req, res, url) {
+    const kind = url.pathname.endsWith('/v1.0/access-token/b2b') ? 'token'
+      : url.pathname.endsWith('/v1.0/qr/qr-mpm-notify') ? 'qris'
+      : url.pathname.endsWith('/v1.0/transfer-va/payment') ? 'va' : '';
+    if (!kind || req.method !== 'POST' || !url.pathname.startsWith('/api/qoinhub/')) return false;
+    const service = { token: '73', qris: '52', va: '25' }[kind];
+    const reply = (status, code, message, extra = {}) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.end(JSON.stringify({ responseCode: code, responseMessage: message, ...extra }));
+    };
+    try {
+      if (!checkout.payments?.enabled) return reply(503, `503${service}00`, 'Service Unavailable'), true;
+      if (kind === 'token') {
+        await body(req);
+        const data = checkout.payments.issueInboundToken(req.headers);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.end(JSON.stringify(data));
+        return true;
+      }
+      checkout.payments.verifyInbound(req.headers);
+      const payload = await body(req);
+      await checkout.notify(payload);
+      reply(200, `200${service}00`, 'Successful', kind === 'va' ? { virtualAccountData: { virtualAccountNo: payload?.virtualAccountNo || '', trxId: payload?.trxId || '' } } : {});
+    } catch (error) {
+      if (error.status === 401) reply(401, `401${service}00`, 'Unauthorized');
+      else if (error.status && error.status < 500) reply(400, `400${service}00`, 'Bad Request');
+      else reply(500, `500${service}00`, 'General Error');
+    }
+    return true;
+  }
   return async (req, res) => {
     try {
       const url = new URL(req.url, 'http://checkout.local');
+      if (await snapInbound(req, res, url)) return;
       const origin = req.headers.origin;
       if (origin) {
         const configs = await checkout.merchants();
@@ -46,9 +79,6 @@ export function createHandler(checkout) {
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/storefront/checkout') {
         return json(res, 200, { success: true, data: await checkout.create(await body(req), { ip: req.socket.remoteAddress, userAgent: (req.headers['user-agent'] || '').slice(0, 512) }) });
-      }
-      if (req.method === 'POST' && url.pathname === '/api/v1/webhooks/xendit/invoice') {
-        return json(res, 200, { success: true, data: await checkout.callback(await body(req), req.headers['x-callback-token']) });
       }
       // Ongkir RajaOngkir: key tetap di server, browser hanya menerima hasil yang sudah difilter.
       if (req.method === 'GET' && url.pathname === '/api/v1/storefront/shipping/config') {
@@ -90,10 +120,14 @@ export async function createCheckout(dbPath = resolve(serviceRoot, process.env.S
   const config = loadAfihubConfig();
   await mkdir(dirname(dbPath), { recursive: true });
   const checkout = new Checkout({ dbPath, catalogs: await loadCatalogs(), merchants: loadMerchants,
-    apiKey: process.env.STOREFRONT_XENDIT_API_KEY,
-    callbackToken: process.env.STOREFRONT_XENDIT_CALLBACK_TOKEN || '', adminToken: process.env.STOREFRONT_ADMIN_TOKEN || '',
+    payments: new Qoinhub(loadQoinhubConfig()), quotaSecret: process.env.QOINHUB_CLIENT_SECRET || process.env.STOREFRONT_ADMIN_TOKEN || '',
+    adminToken: process.env.STOREFRONT_ADMIN_TOKEN || '',
     afihubUrl: config?.url || '', email: loadEmailConfig(), shipping: loadShippingConfig() });
   logShippingConfig();
+  const paymentIssues = qoinhubConfigIssues(checkout.payments.config);
+  // Hanya nama env yang dicetak, tidak pernah nilainya.
+  if (paymentIssues.length) console.warn(`Pembayaran QoinHub nonaktif: belum ada ${paymentIssues.join(', ')}.`);
+  else console.log(`Pembayaran QoinHub aktif (${checkout.payments.config.sandbox ? 'sandbox' : 'production'}).`);
   if (checkout.db.prepare('SELECT COUNT(*) AS n FROM orders WHERE brand<>?').get(brandSlug).n) {
     checkout.close();
     throw new Error('Database berisi pesanan brand lain. Gunakan database milik brand ini.');

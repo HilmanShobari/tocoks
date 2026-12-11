@@ -2,7 +2,7 @@
 
 Backend ini dimiliki **tocoks**, berada di repo brand, dan berjalan mandiri di port **8120**. Ia hanya memuat katalog `../src/brand.js` milik brand ini. Tidak mengimpor source, membaca `.env`, atau memakai database dari Afihub maupun backend brand lain.
 
-Website :3021 → backend brand :8120 → Xendit TEST. Setelah pembayaran diverifikasi server, backend mengirim webhook bertanda tangan ke Afihub :8080 untuk atribusi/komisi. Afihub tidak membuat invoice checkout toko.
+Website :3021 → backend brand :8120 → QoinHub (BI-SNAP: QRIS + VA BNI). Setelah pembayaran diverifikasi server, backend mengirim webhook bertanda tangan ke Afihub :8080 untuk atribusi/komisi. Afihub tidak membuat tagihan checkout toko.
 
 ## Menjalankan sendiri
 
@@ -10,7 +10,7 @@ Node >=22.13. SDK @afihub/node dipasang dari tarball vendor: jalankan `npm --pre
 
 ```powershell
 # Jika backend/.env belum ada: Copy-Item backend/.env.example backend/.env
-# Isi STOREFRONT_XENDIT_API_KEY di backend/.env dengan key TEST.
+# Isi QOINHUB_* di backend/.env (lihat .env.example).
 npm --prefix backend run setup:local
 npm --prefix backend run build
 npm --prefix backend test
@@ -19,7 +19,7 @@ npm --prefix backend start
 
 Terminal frontend terpisah: `npm run dev`. Alternatif launcher dari root repo brand: `./start-local.ps1`. Launcher me-restart backend dan frontend brand yang sudah berjalan, atau menyalakan layanan jika port kosong. Dari parent dummy-brand, `./start-all.ps1` berlaku untuk semua sepuluh brand. Gunakan `-WhatIf` untuk pratinjau, `-NoRestart` untuk mempertahankan proses aktif, `-SkipFrontend` untuk backend saja, atau `-SkipBackend` untuk frontend saja. Pemilik port harus cocok dengan brand; layanan lain tidak dihentikan.
 
-Konfigurasi hanya `backend/.env` atau environment proses (environment proses diutamakan). Path DB/config relatif folder backend. Default DB `data/orders.sqlite`,  log `logs/`; semuanya diabaikan Git. Key production ditolak. Key pembayaran tidak dikirim ke browser. `STOREFRONT_ADMIN_TOKEN` wajib untuk perubahan status server; berbeda setiap brand. Kredensial test Xendit yang sama boleh dipakai untuk simulasi, tetapi setiap backend mempunyai konfigurasi sendiri.
+Konfigurasi hanya `backend/.env` atau environment proses (environment proses diutamakan). Path DB/config relatif folder backend. Default DB `data/orders.sqlite`,  log `logs/`; semuanya diabaikan Git. `QOINHUB_ENV` default sandbox. Key pembayaran tidak dikirim ke browser. `STOREFRONT_ADMIN_TOKEN` wajib untuk perubahan status server; berbeda setiap brand.
 
 Frontend mem-proxy `/api` ke port 8120; `.env.example` frontend menyediakan `VITE_CHECKOUT_PROXY_TARGET`. Deployment: reverse proxy `/api` ke backend brand sendiri, atau `VITE_CHECKOUT_API_URL=https://checkout.brand.example/api/v1`.
 
@@ -27,7 +27,7 @@ Frontend mem-proxy `/api` ke port 8120; `.env.example` frontend menyediakan `VIT
 
 `npm --prefix backend run setup:local` hanya memeriksa tiga konfigurasi SDK dari backend/.env. Tidak membaca database Afihub atau file JSON merchant, tidak membuat akun, dan tidak menulis secret. Ambil Merchant ID/secret/endpoint dari Brand Portal. SKU produk website harus cocok dengan katalog Afihub. Mengganti merchant ID menahan order lama agar tidak dikirim ke brand lain.
 
-Daftarkan brand, buat program aktif, isi dana komisi, daftarkan produk dan setujui kreator agar klik dapat menghasilkan komisi. Tanpa Merchant ID/secret, checkout TEST tetap berjalan tetapi konversi ditahan dalam outbox.
+Daftarkan brand, buat program aktif, isi dana komisi, daftarkan produk dan setujui kreator agar klik dapat menghasilkan komisi. Tanpa Merchant ID/secret, checkout tetap berjalan tetapi konversi ditahan dalam outbox.
 
 `GET /health` hanya menampilkan status dasar service dan tidak membuka konfigurasi atau jumlah event outbox.
 
@@ -37,13 +37,21 @@ Snapshot pesanan lama disalin ke database brand yang sesuai tanpa mengubah order
 
 SQLite dipakai untuk simulasi satu instance per brand. Pindahkan folder repo beserta backend/.env, secrets dan database secara aman bila deploy. Runtime backend tidak bergantung pada struktur folder Afihub.
 
-## Akun Xendit bersama
+## Pembayaran QoinHub
 
-Sepuluh dummy brand memakai satu akun Xendit test, bukan settlement ke sepuluh rekening brand berbeda. Untuk bisnis sesungguhnya, backend dan akun pembayaran dimiliki brand; protokol Afihub tetap sama.
+Akun QoinHub milik TOCOK'S. Alur host-to-host BI-SNAP:
 
-Worker membaca status invoice langsung ke Xendit setiap interval. Halaman hasil juga meminta backend memeriksa status. Alur lokal ini **tidak perlu mengganti callback dashboard yang dipakai top-up Afihub**. Redirect sukses/parameter URL bukan bukti pembayaran.
+- Token B2B: `POST /ordersnap/api/v1.0/access-token/b2b`, header `X-CLIENT-KEY` (API Key) dan `X-SIGNATURE` = SHA256withRSA(`clientKey|X-TIMESTAMP`) dengan `QOINHUB_PRIVATE_KEY`. Public key pasangannya harus terdaftar di Web Merchant QoinHub. Token di-cache ±14 menit.
+- Request layanan: `X-SIGNATURE` = base64 HMAC-SHA512(`QOINHUB_CLIENT_SECRET`, `POST:path:token:sha256hex(body):X-TIMESTAMP`), plus `X-PARTNER-ID`, `X-EXTERNAL-ID` unik, `CHANNEL-ID`.
+- QRIS: `qr/qr-mpm-generate` (partnerReferenceNo = ID pesanan, berlaku `QOINHUB_QRIS_MINUTES`, default 30) lalu `qr/qr-mpm-query`.
+- VA BNI: `transfer-va/create-va` (trxId = ID pesanan, `additionalInfo.enabledH2Hpayments` = `QOINHUB_VA_CHANNEL`, berlaku `QOINHUB_VA_HOURS`, default 24) lalu `transfer-va/status`.
+- Lunas hanya bila status `00` dan nominal ≥ total serta IDR. Status `08` atau lewat masa berlaku → `expired`; `05/06/09` → `failed`.
 
-Callback opsional: `POST /api/v1/webhooks/xendit/invoice` pada backend brand port 8120. Isi `STOREFRONT_XENDIT_CALLBACK_TOKEN` dari verification token dashboard. Header `x-callback-token`, invoice ID, external ID, currency, amount, paid amount diverifikasi; token kosong/salah ditolak. Callback non-storefront dengan token valid diabaikan. Jangan mengganti callback akun bersama tanpa dispatcher top-up/storefront; polling sudah mencukupi untuk pengujian lokal.
+Worker dan halaman hasil menanyakan status ke QoinHub (maks. tiap 10 detik per pesanan). Redirect/parameter URL dan isi notifikasi bukan bukti pembayaran.
+
+Notifikasi (opsional, butuh URL HTTPS publik): daftarkan `https://<domain>/api/qoinhub` di Web Merchant. QoinHub memanggil `/api/qoinhub/v1.0/access-token/b2b` (diverifikasi dengan `QOINHUB_PUBLIC_KEY` bila diisi), lalu `/api/qoinhub/v1.0/qr/qr-mpm-notify` atau `/api/qoinhub/v1.0/transfer-va/payment` dengan Bearer token dari kita. Server hanya memakai referensi pesanan dari notifikasi lalu query ulang status ke QoinHub.
+
+Pesanan lama dari Xendit (tanpa `payment_method`) yang masih pending ditandai kedaluwarsa oleh worker; tidak dibuatkan tagihan baru.
 
 Hosted callback dan webhook brand membutuhkan URL HTTPS publik. `localhost` hanya bekerja di mesin/jaringan yang sesuai. Setel `VITE_PUBLIC_INGEST_URL` di Brand Portal untuk menghasilkan panduan dengan alamat publik Afihub yang benar. Jangan membuka endpoint atau mengubah dashboard callback secara otomatis.
 
@@ -53,9 +61,9 @@ Item `{ product_id: 'paket-hampers', quantity, jars: [...] }` wajib berisi tepat
 
 ## API checkout, persistensi dan retry
 
-- `POST /api/v1/storefront/checkout`: brand_slug, items (product_id/quantity), customer, return_url, session_token, checkout_key, order_token. Harga/ongkir dihitung server: ongkir RajaOngkir (lihat bagian Ongkir), atau bila RajaOngkir belum dikonfigurasi Rp15.000 untuk subtotal <300.000, selain itu gratis.
-- Request bersamaan/retry memakai checkout_key dan order token sama. Pergantian keranjang/customer/atribusi memakai key baru. Sebelum membuat ulang invoice setelah timeout, server mencari external_id yang sama di Xendit.
-- `GET /api/v1/storefront/orders/{id}?brand_slug=...` wajib `Authorization: Bearer ORDER_TOKEN`. Respons tidak memuat customer, secret, atau ID klik. Token dibawa URL kembali provider, disimpan ke sessionStorage, lalu dihapus dari URL browser; storefront memakai referrer policy no-referrer.
+- `POST /api/v1/storefront/checkout`: brand_slug, items (product_id/quantity), customer, payment_method (`qris` | `va_bni`), return_url, session_token, checkout_key, order_token. Respons memuat `payment` (kode QRIS atau nomor VA + masa berlaku). Harga/ongkir dihitung server: ongkir RajaOngkir (lihat bagian Ongkir), atau bila RajaOngkir belum dikonfigurasi Rp15.000 untuk subtotal <300.000, selain itu gratis.
+- Request bersamaan/retry memakai checkout_key dan order token sama. Pergantian keranjang/customer/atribusi memakai key baru. Tagihan QoinHub dibuat sekali per pesanan (dikunci per order); bila gagal, worker mencoba lagi dengan referensi yang sama.
+- `GET /api/v1/storefront/orders/{id}?brand_slug=...` wajib `Authorization: Bearer ORDER_TOKEN`. Respons tidak memuat customer, secret, atau ID klik. Token disimpan di sessionStorage browser pembeli; storefront memakai referrer policy no-referrer.
 - Order dan outbox disimpan di `backend/data/orders.sqlite` (WAL). Paid dan event disimpan atomik. Setelah restart, pembayaran pending direkonsiliasi dan event belum terkirim di-retry dengan backoff maksimum 5 menit.
 - Event paid harus terkirim sebelum completed/refund pada order yang sama. Timestamp/signature dibuat ulang saat retry. Event idempotent memakai merchant+order_id yang stabil, sehingga tidak membuat komisi ganda.
 - Komisi memakai subtotal produk tanpa ongkir, integer rupiah, serta item produk yang sesuai. Email di-hash untuk pemeriksaan self-referral. Nama/alamat pembeli tidak dikirim ke Afihub.
@@ -72,7 +80,7 @@ Panduan Website Custom pada Brand Portal berisi kredensial, kode capture klik, c
 
 ## Update selesai dan refund
 
-Layanan tidak melakukan refund uang Xendit. Setelah backend/operator brand mengonfirmasi pesanan selesai/refund pada payment gateway, laporkan status melalui endpoint server-only. Isi `STOREFRONT_ADMIN_TOKEN` lalu:
+Layanan tidak melakukan refund uang lewat QoinHub. Setelah backend/operator brand mengonfirmasi pesanan selesai/refund pada payment gateway, laporkan status melalui endpoint server-only. Isi `STOREFRONT_ADMIN_TOKEN` lalu:
 
 ```http
 POST /api/v1/storefront/orders/ORDER_UUID/status
@@ -86,11 +94,11 @@ Status: fulfilled, completed, refunded, cancelled untuk order yang sudah dibayar
 
 ## Pengujian
 
-`npm test` mencakup harga server, isolasi brand/token, concurrency, duplikat/palsu callback, status provider, key live, persistensi, outage retry, konfigurasi merchant kosong, urutan paid/fulfilled/completed/refund, HTTP, katalog brand ini dan penolakan request/config brand lain. Xendit/Afihub memakai fixture di tes ini; bukan transaksi sandbox riil.
+`npm test` mencakup harga server, isolasi brand/token, concurrency, duplikat/palsu callback, status provider, key live, persistensi, outage retry, konfigurasi merchant kosong, urutan paid/fulfilled/completed/refund, HTTP, katalog brand ini dan penolakan request/config brand lain. QoinHub/Afihub memakai fixture di tes ini (`test/fake-payments.mjs`, `test/qoinhub.test.mjs` memverifikasi tanda tangan RSA/HMAC); bukan transaksi sandbox riil.
 
-Uji sandbox penuh: link kreator disetujui → checkout → bayar invoice TEST → paid terverifikasi → worker → log Brand Portal/Konversi/komisi kreator. Uji update/refund secara terpisah. Jangan menyebut fixture sebagai bukti pembayaran sandbox yang sudah selesai.
+Uji sandbox penuh: link kreator disetujui → checkout → bayar QRIS/VA sandbox → paid terverifikasi → worker → log Brand Portal/Konversi/komisi kreator. Uji update/refund secara terpisah. Jangan menyebut fixture sebagai bukti pembayaran sandbox yang sudah selesai.
 
-Referensi: [Invoice API Xendit](https://github.com/xendit/xendit-node/blob/master/docs/Invoice.md), [autentikasi webhook](https://docs.xendit.co/docs/handling-webhooks/).
+Referensi: dokumentasi QoinHub BI-SNAP (docs.qoinhub.id): Access Token B2B, Generate QRIS, QR MPM Query, Create VA, Status VA, Payment Notification.
 
 ## SDK Afihub
 
@@ -119,5 +127,5 @@ Ongkir dihitung lewat RajaOngkir Komerce (`https://rajaongkir.komerce.id/api/v1`
 - `GET /api/v1/storefront/shipping/config?brand_slug=…` → `{ enabled }`.
 - `GET /api/v1/storefront/shipping/destinations?brand_slug=…&q=…` → `[{ id, label }]` (min. 3 huruf; cache 30 hari).
 - `POST /api/v1/storefront/shipping/rates` `{ brand_slug, destination_id, items }` → `{ weight_grams, options: [{ courier, courier_name, service, description, cost, etd }] }`. Berat dihitung server dari `shipWeight` di `src/brand.js` (gram, dibulatkan ke atas per 100 g); cache tarif 6 jam.
-- Checkout mengirim `shipping: { destination_id, destination_label, courier, service, cost }`. Server menghitung ulang tarif; `cost` hanya pembanding (bila beda → 409, pembeli melihat harga baru). Total invoice Xendit = subtotal + ongkir, dengan fee `Ongkir KURIR LAYANAN`. Detail tersimpan di `order.shipping_detail`; komisi Afihub tetap dari subtotal tanpa ongkir.
+- Checkout mengirim `shipping: { destination_id, destination_label, courier, service, cost }`. Server menghitung ulang tarif; `cost` hanya pembanding (bila beda → 409, pembeli melihat harga baru). Total tagihan QoinHub = subtotal + ongkir. Detail tersimpan di `order.shipping_detail`; komisi Afihub tetap dari subtotal tanpa ongkir.
 - Rate-limit per IP: 40 pencarian & 20 hitung tarif per menit, plus batas total panggilan RajaOngkir per jam.

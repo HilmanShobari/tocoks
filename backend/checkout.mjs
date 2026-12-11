@@ -8,21 +8,23 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 const sha = value => createHash('sha256').update(value).digest('hex');
 export const sameSecret = (a, b) => Boolean(a && b) && timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+export const PAYMENT_METHODS = ['qris', 'va_bni'];
 
 export class Checkout {
-  constructor({ dbPath, catalogs, merchants, apiKey, callbackToken = '', adminToken = '', afihubUrl, fetchImpl = fetch, email = {}, shipping = {} }) {
+  constructor({ dbPath, catalogs, merchants, payments, quotaSecret = '', adminToken = '', afihubUrl, fetchImpl = fetch, email = {}, shipping = {} }) {
     this.db = new DatabaseSync(dbPath);
     this.catalogs = catalogs;
     this.merchants = merchants;
-    this.apiKey = apiKey;
-    this.callbackToken = callbackToken;
+    // Penyedia pembayaran (QoinHub): create(order, method) & status(order); lihat qoinhub.mjs.
+    this.payments = payments;
+    this.quotaSecret = quotaSecret || 'checkout-quota';
     this.adminToken = adminToken;
     this.afihubUrl = afihubUrl;
     this.fetch = fetchImpl;
     // Resend: apiKey + from wajib; admin = daftar email admin brand; tanpa keduanya email ditahan (bukan dibuang).
     this.email = { apiKey: email.apiKey || '', from: email.from || '', admin: (email.admin || []).filter(isEmail) };
     this.emailLocks = new Set();
-    this.invoiceLocks = new Map();
+    this.paymentLocks = new Map();
     this.busy = false;
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS orders (
@@ -67,7 +69,7 @@ export class Checkout {
 
   consumeCheckoutQuota(ip) {
     const clientIp = typeof ip === 'string' && ip.trim() ? ip : 'unknown';
-    const ipHash = createHmac('sha256', this.apiKey).update(clientIp).digest('hex');
+    const ipHash = createHmac('sha256', this.quotaSecret).update(clientIp).digest('hex');
     const windowStart = Math.floor(Date.now() / 60000);
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -155,12 +157,14 @@ export class Checkout {
   }
 
   async create(input, context = {}) {
-    if (!this.apiKey || !this.apiKey.startsWith('xnd_development_')) fail('Checkout dummy membutuhkan Xendit secret key TEST di server (STOREFRONT_XENDIT_API_KEY).', 503);
+    if (!this.payments?.enabled) fail('Pembayaran QoinHub belum dikonfigurasi di server.', 503);
     this.consumeCheckoutQuota(context.ip);
     const catalog = this.catalog(input.brand_slug);
     const merchant = await this.config(catalog.slug);
     if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.checkout_key || '')) fail('checkout_key wajib berupa ID unik per percobaan checkout.');
     const items = this.parseItems(catalog, input.items);
+    const method = input.payment_method;
+    if (!PAYMENT_METHODS.includes(method)) fail('Pilih metode pembayaran: QRIS atau Virtual Account BNI.');
 
     const customer = input.customer || {};
     for (const [field, max] of Object.entries({ name: 120, email: 254, phone: 30, address: 500 })) {
@@ -174,7 +178,7 @@ export class Checkout {
     const sessionToken = input.session_token ?? '';
     if (typeof sessionToken !== 'string' || sessionToken.length > 256 || (sessionToken && !/^[a-zA-Z0-9_-]+$/.test(sessionToken))) fail('ID klik tidak valid.');
     const choice = this.shipping.enabled ? this.parseShippingChoice(input.shipping) : null;
-    const requestHash = sha(JSON.stringify({ items, customer, sessionToken, storeOrigin,
+    const requestHash = sha(JSON.stringify({ items, customer, sessionToken, storeOrigin, method,
       ...(choice ? { shipping: [choice.destination_id, choice.courier, choice.service] } : {}) }));
     let order;
     const existing = this.db.prepare('SELECT * FROM orders WHERE brand=? AND checkout_key=?').get(catalog.slug, input.checkout_key);
@@ -206,56 +210,34 @@ export class Checkout {
         merchant_id: merchant.merchant_id || '', customer_fingerprint: sha(customer.email.trim().toLowerCase()),
         customer_ip: context.ip || '', customer_user_agent: context.userAgent || '',
         subtotal, shipping, ...(shippingDetail ? { shipping_detail: shippingDetail } : {}), total: subtotal + shipping, currency: 'IDR', status: 'creating',
-        invoice_id: '', invoice_url: '', return_url: returnUrl.href, created_at: new Date().toISOString() };
+        payment_method: method, payment: null, return_url: returnUrl.href, created_at: new Date().toISOString() };
+      // Nomor referensi ke QoinHub = ID pesanan (36 karakter, unik, aman untuk partnerReferenceNo/trxId).
+      order.payment_reference = order.id;
       returnUrl.searchParams.set('order_id', order.id);
       order.return_url = returnUrl.href;
       this.db.prepare('INSERT INTO orders VALUES (?,?,?,?,?,?,?)').run(order.id, catalog.slug, input.checkout_key, requestHash, sha(token), JSON.stringify(order), Date.now());
     }
-    if (!order.invoice_id) {
-      await this.ensureInvoice(order);
-    }
+    if (!order.payment) await this.ensurePayment(order);
     return this.publicOrder(this.get(order.id));
   }
 
-  async xendit(path, options = {}) {
-    const response = await this.fetch(`https://api.xendit.co${path}`, {
-      ...options, signal: AbortSignal.timeout(15000), redirect: 'error',
-      headers: { Authorization: `Basic ${Buffer.from(this.apiKey + ':').toString('base64')}`, 'Content-Type': 'application/json', ...options.headers },
-    });
-    if (!response.ok) fail(`Layanan pembayaran belum berhasil (${response.status}). Coba checkout kembali.`, 502);
-    return response.json();
-  }
-
-  async ensureInvoice(order) {
-    if (!this.invoiceLocks.has(order.id)) {
-      this.invoiceLocks.set(order.id, this.createInvoice(this.get(order.id)).finally(() => this.invoiceLocks.delete(order.id)));
+  async ensurePayment(order) {
+    if (!this.paymentLocks.has(order.id)) {
+      this.paymentLocks.set(order.id, this.createPayment(this.get(order.id)).finally(() => this.paymentLocks.delete(order.id)));
     }
-    return this.invoiceLocks.get(order.id);
+    return this.paymentLocks.get(order.id);
   }
 
-  async createInvoice(order) {
-    if (order.invoice_id) return;
+  async createPayment(order) {
+    if (order.payment) return;
     try {
-      // Reconcile before retrying after an interrupted/ambiguous create request.
-      const invoices = await this.xendit(`/v2/invoices?external_id=${encodeURIComponent(order.id)}&limit=1`);
-      const invoice = invoices.find(item => item.external_id === order.id) || await this.xendit('/v2/invoices', {
-        method: 'POST', body: JSON.stringify({ external_id: order.id, amount: order.total, currency: 'IDR',
-          description: `${order.brand_slug} — ${order.id}`, payer_email: order.customer.email, should_send_email: false,
-          success_redirect_url: order.return_url, failure_redirect_url: order.return_url,
-          items: order.items.map(item => ({ name: item.name, price: item.unit_price, quantity: item.quantity })),
-          fees: order.shipping ? [{ type: order.shipping_detail ? `Ongkir ${order.shipping_detail.courier.toUpperCase()} ${order.shipping_detail.service}` : 'Pengiriman', value: order.shipping }] : [],
-        }),
-      });
-      if (!invoice.id || !invoice.invoice_url || invoice.external_id !== order.id || Number(invoice.amount) !== order.total || invoice.currency !== 'IDR') fail('Invoice tidak cocok dengan pesanan.', 502);
-      const invoiceUrl = new URL(invoice.invoice_url);
-      if (invoiceUrl.protocol !== 'https:' || !(invoiceUrl.hostname === 'xendit.co' || invoiceUrl.hostname.endsWith('.xendit.co'))) fail('Alamat invoice tidak valid.', 502);
-      order.invoice_id = invoice.id;
-      order.invoice_url = invoice.invoice_url;
+      const payment = await this.payments.create(order, order.payment_method);
+      order.payment = payment;
       order.status = 'pending';
       this.save(order);
-      this.applyInvoice(order, invoice);
     } catch (error) {
       order.status = 'invoice_error';
+      order.payment_error = String(error.providerCode || 'error').slice(0, 20);
       this.save(order);
       throw error;
     }
@@ -263,7 +245,10 @@ export class Checkout {
 
   publicOrder(order) {
     const sync = this.db.prepare('SELECT COUNT(*) AS pending FROM outbox WHERE order_id=? AND delivered=0').get(order.id);
-    return { order_id: order.id, brand_slug: order.brand_slug, status: order.status, invoice_url: order.invoice_url,
+    const payment = order.payment;
+    return { order_id: order.id, brand_slug: order.brand_slug, status: order.status, payment_method: order.payment_method,
+      payment: payment ? { method: payment.method, qr_content: payment.qr_content, va_number: payment.va_number, bank: payment.bank,
+        expires_at: payment.expires_at } : null,
       subtotal: order.subtotal, shipping: order.shipping, total: order.total, currency: order.currency,
       ...(order.shipping_detail ? { courier: `${order.shipping_detail.courier.toUpperCase()} ${order.shipping_detail.service}` } : {}),
       afihub_sync: sync.pending ? 'pending' : ['paid', 'fulfilled', 'completed', 'refunded', 'cancelled'].includes(order.status) ? 'sent' : 'waiting_payment' };
@@ -278,12 +263,12 @@ export class Checkout {
   async status(id, slug, token) {
     const order = this.authorizeOrder(id, slug, token);
     const now = Date.now();
-    if (order.invoice_id && ['pending', 'creating', 'invoice_error'].includes(order.status) &&
-        now - Number(order.last_status_check_at || 0) >= 15000) {
+    if (order.payment && ['pending', 'creating', 'invoice_error'].includes(order.status) &&
+        now - Number(order.last_status_check_at || 0) >= 10000) {
       order.last_status_check_at = now;
       this.save(order);
-      try { this.applyInvoice(order, await this.xendit(`/v2/invoices/${encodeURIComponent(order.invoice_id)}`)); }
-      catch { /* Cached pending status remains honest when Xendit is unavailable. Worker retries. */ }
+      try { this.applyPayment(order, await this.payments.status(order)); }
+      catch { /* Status tersimpan tetap jujur saat QoinHub tidak bisa dihubungi. Worker mencoba lagi. */ }
     }
     // Tanpa worker permanen (mis. serverless), email terkirim saat halaman hasil memeriksa status.
     await this.sendEmails(id);
@@ -295,7 +280,7 @@ export class Checkout {
     if (current.status === status) return;
     // Expired/pending callbacks must never regress a paid/refunded order.
     if (['refunded', 'cancelled'].includes(current.status)) return;
-    if (status === 'expired' && !['pending', 'creating', 'invoice_error'].includes(current.status)) return;
+    if (['expired', 'failed'].includes(status) && !['pending', 'creating', 'invoice_error'].includes(current.status)) return;
     if (status === 'paid' && ['paid', 'fulfilled', 'completed'].includes(current.status)) return;
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -309,20 +294,26 @@ export class Checkout {
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
 
-  applyInvoice(order, invoice) {
-    if (invoice.id !== order.invoice_id || invoice.external_id !== order.id || invoice.currency !== 'IDR' || Number(invoice.amount) !== order.total) fail('Data invoice tidak cocok.', 400);
-    if (['PAID', 'SETTLED'].includes(invoice.status)) {
-      if (Number(invoice.paid_amount) < order.total || !Number.isFinite(Number(invoice.paid_amount))) fail('Nominal pembayaran tidak cocok.');
+  // Hanya hasil query status ke QoinHub yang dipakai; nominal & mata uang wajib cocok sebelum pesanan dianggap lunas.
+  applyPayment(order, result) {
+    if (result.state === 'paid') {
+      if ((result.currency || 'IDR') !== 'IDR' || !Number.isFinite(result.amount) || result.amount < order.total) fail('Nominal pembayaran tidak cocok.');
       this.transition(order, 'paid', 'order.paid');
-    } else if (invoice.status === 'EXPIRED') this.transition(order, 'expired');
+    } else if (result.state === 'expired') this.transition(order, 'expired');
+    else if (result.state === 'failed') this.transition(order, 'failed');
   }
 
-  async callback(payload, token) {
-    if (!sameSecret(this.callbackToken, token)) fail('Callback tidak terautentikasi.', 401);
-    const order = typeof payload.external_id === 'string' ? this.get(payload.external_id) : null;
-    // The shared Xendit account may also send non-storefront callbacks. Never touch them.
-    if (!order) return { ignored: true };
-    this.applyInvoice(order, payload);
+  // Notifikasi QoinHub: isi tidak dipercaya, hanya dipakai untuk menemukan pesanan lalu status ditanyakan ulang.
+  async notify(payload) {
+    const reference = [payload?.originalPartnerReferenceNo, payload?.partnerReferenceNo, payload?.trxId]
+      .find(value => typeof value === 'string' && /^[a-zA-Z0-9-]{8,64}$/.test(value));
+    const row = reference ? this.db.prepare("SELECT data FROM orders WHERE json_extract(data,'$.payment_reference')=?").get(reference) : null;
+    if (!row) return { ignored: true };
+    const order = JSON.parse(row.data);
+    if (!order.payment || !['pending', 'creating', 'invoice_error'].includes(order.status)) return { accepted: true };
+    order.last_status_check_at = Date.now();
+    this.save(order);
+    this.applyPayment(order, await this.payments.status(order));
     await this.sendEmails(order.id);
     return { accepted: true };
   }
@@ -388,8 +379,10 @@ export class Checkout {
       for (const row of rows) {
         const order = JSON.parse(row.data);
         try {
-          if (!order.invoice_id) await this.ensureInvoice(order);
-          else this.applyInvoice(order, await this.xendit(`/v2/invoices/${encodeURIComponent(order.invoice_id)}`));
+          // Pesanan lama dari Xendit (sebelum QoinHub) tidak dibuatkan tagihan baru.
+          if (!order.payment_method) this.transition(order, 'expired');
+          else if (!order.payment) await this.ensurePayment(order);
+          else this.applyPayment(order, await this.payments.status(order));
         } catch { /* Keep the persistent order available for reconciliation. */ }
         this.db.prepare('UPDATE orders SET updated_at=? WHERE id=?').run(Date.now(), order.id);
       }
