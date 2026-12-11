@@ -72,7 +72,7 @@ function layout(brand, preheader, body) {
     </td></tr>
     <tr><td style="padding:28px">${body}</td></tr>
     <tr><td align="center" style="padding:18px 28px;border-top:1px solid ${LINE};${sans};font-size:12px;color:${DIM};line-height:1.6">
-      ${esc(brand.tagline)}<br>WhatsApp ${esc(brand.whatsappDisplay)} · Pembayaran QRIS &amp; Virtual Account BNI
+      ${esc(brand.tagline)}<br>WhatsApp ${esc(brand.whatsappDisplay)} · Pembayaran QRIS &amp; Virtual Account
     </td></tr>
   </table>
 </td></tr></table></body></html>`;

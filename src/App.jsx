@@ -85,7 +85,7 @@ function Footer() {
       <p className="serif-line">{brand.descriptor}. Dibuat dengan butter Wisman, dikemas dalam toples 350 g.</p>
       <div className="footer-meta">
         <a href={whatsappLink("Halo TOCOK'S!")} target="_blank" rel="noreferrer">WhatsApp {brand.whatsappDisplay}</a>
-        <span>Pembayaran QRIS &amp; Virtual Account BNI</span>
+        <span>Pembayaran QRIS &amp; Virtual Account</span>
         <span>© {new Date().getFullYear()} TOCOK’S</span>
       </div>
     </footer>
