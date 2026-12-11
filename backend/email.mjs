@@ -72,7 +72,7 @@ function layout(brand, preheader, body) {
     </td></tr>
     <tr><td style="padding:28px">${body}</td></tr>
     <tr><td align="center" style="padding:18px 28px;border-top:1px solid ${LINE};${sans};font-size:12px;color:${DIM};line-height:1.6">
-      ${esc(brand.tagline)}<br>WhatsApp ${esc(brand.whatsappDisplay)} · Pembayaran QRIS &amp; VA BNI via QoinHub
+      ${esc(brand.tagline)}<br>WhatsApp ${esc(brand.whatsappDisplay)} · Pembayaran QRIS &amp; Virtual Account BNI
     </td></tr>
   </table>
 </td></tr></table></body></html>`;
@@ -106,7 +106,7 @@ export function customerEmail(order, brand) {
   return { subject: `Terima kasih! Pesanan ${brand.name} #${code} sudah dibayar`, html: layout(brand, `Pesanan #${code} sudah dibayar — dikirim ${SHIP_DAYS}.`, body), text };
 }
 
-// Metode + nomor referensi QoinHub (untuk rekonsiliasi admin di dashboard QoinHub).
+// Metode + nomor referensi payment gateway (untuk rekonsiliasi admin).
 function paymentText(order) {
   const payment = order.payment || {};
   const label = payment.method === 'va_bni' ? `VA ${payment.bank || 'BNI'} ${payment.va_number || ''}`.trim() : payment.method === 'qris' ? 'QRIS' : '-';

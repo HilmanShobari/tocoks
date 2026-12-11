@@ -85,7 +85,7 @@ function Footer() {
       <p className="serif-line">{brand.descriptor}. Dibuat dengan butter Wisman, dikemas dalam toples 350 g.</p>
       <div className="footer-meta">
         <a href={whatsappLink("Halo TOCOK'S!")} target="_blank" rel="noreferrer">WhatsApp {brand.whatsappDisplay}</a>
-        <span>Pembayaran QRIS &amp; VA BNI melalui QoinHub</span>
+        <span>Pembayaran QRIS &amp; Virtual Account BNI</span>
         <span>© {new Date().getFullYear()} TOCOK’S</span>
       </div>
     </footer>
@@ -266,7 +266,7 @@ function CheckoutPage({ cartApi }) {
         window.sessionStorage.setItem('store-order:' + brand.slug, order.order_id);
         window.sessionStorage.setItem('store-order-token:' + brand.slug + ':' + order.order_id, attempt.order_token);
       } catch { /* URL kembali juga membawa ID pesanan. */ }
-      // QRIS / nomor VA ditampilkan di halaman status toko sendiri (host-to-host QoinHub).
+      // QRIS / nomor VA ditampilkan di halaman status toko sendiri (host-to-host).
       window.location.assign('/checkout/result?order_id=' + encodeURIComponent(order.order_id));
     } catch (submitError) {
       setError(submitError.message || 'Checkout belum berhasil. Coba lagi.');
