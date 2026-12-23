@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { brand, hampers, jars, productById, productFromPath, productPath, formatPrice } from './brand.js';
+import { isVisible } from './live.js';
+import { loadCatalog } from './catalog.js';
 import { checkoutAttempt } from './attribution.js';
 import { cartLines, cartTotals, checkoutItems, useCart } from './cart.js';
 import Stage from './Stage.jsx';
@@ -43,10 +45,10 @@ function Header({ active, onJump, cart, totals, onOpenCart }) {
         ))}
       </nav>
       <div className="header-actions">
-        <a className="pill pill-accent" href="#hampers" aria-label={`Hampers: ${cart.draft.length} dari ${brand.hamperSlots}`}>
+        {isVisible(hampers) && <a className="pill pill-accent" href="#hampers" aria-label={`Hampers: ${cart.draft.length} dari ${brand.hamperSlots}`}>
           <span className="desktop-only">Hampers: {cart.draft.length} dari {brand.hamperSlots}</span>
           <span className="mobile-only">Hampers {cart.draft.length}/{brand.hamperSlots}</span>
-        </a>
+        </a>}
         {totals.count > 0 && (
           <button type="button" className="pill" onClick={onOpenCart}>
             Keranjang · {totals.count}
@@ -190,7 +192,7 @@ function Storefront({ cartApi }) {
     else if (linked) jump(jars.indexOf(linked), true);
 
     const visibleProduct = () => {
-      if (section.getBoundingClientRect().top < window.innerHeight / 2) return hampers;
+      if (section && section.getBoundingClientRect().top < window.innerHeight / 2) return hampers;
       const stage = stageRef.current;
       const pos = (-stage.getBoundingClientRect().top / (stage.offsetHeight - window.innerHeight)) * TOTAL;
       return pos < HOLDS[0].start - 34 ? null : jars[activeVariant(pos)];
@@ -232,7 +234,7 @@ function Storefront({ cartApi }) {
       <Header active={active} onJump={jump} cart={cart} totals={totals} onOpenCart={() => setDrawer(true)} />
       <main>
         <Stage cart={cart} stageRef={stageRef} onAddToHampers={addToHampers} onBuySingle={buySingle} onActiveChange={onActiveChange} />
-        <Hampers cart={cart} onAdd={addToHampers} onRemove={removeFromDraft} onCheckout={checkoutHampers} />
+        {isVisible(hampers) && <Hampers cart={cart} onAdd={addToHampers} onRemove={removeFromDraft} onCheckout={checkoutHampers} />}
         <KitchenStrip />
       </main>
       <Footer />
@@ -244,7 +246,7 @@ function Storefront({ cartApi }) {
 }
 
 function CheckoutPage({ cartApi }) {
-  const { cart, setLineQuantity } = cartApi;
+  const { cart, reload, setLineQuantity } = cartApi;
   const lines = cartLines(cart);
   const items = checkoutItems(cart);
   const shipping = useShipping({ request: requestJSON, items, active: true });
@@ -269,7 +271,7 @@ function CheckoutPage({ cartApi }) {
     try {
       const choice = live ? { destination_id: shipping.destination.id, destination_label: shipping.destination.label,
         courier: shipping.option.courier, service: shipping.option.service, cost: shipping.option.cost } : undefined;
-      const attempt = checkoutAttempt(items, { ...form, shipping: choice, payment_method: method });
+      const attempt = checkoutAttempt(items, { ...form, shipping: choice, payment_method: method, subtotal: totals.subtotal });
       const order = await requestJSON('/storefront/checkout', {
         method: 'POST',
         body: JSON.stringify({
@@ -278,6 +280,7 @@ function CheckoutPage({ cartApi }) {
           checkout_key: attempt.checkout_key,
           order_token: attempt.order_token,
           items,
+          expected_subtotal: totals.subtotal,
           customer: {
             name: form.name,
             email: form.email,
@@ -300,6 +303,8 @@ function CheckoutPage({ cartApi }) {
       setPending(false);
       // Tarif berubah/kurir hilang: muat ulang tarif agar pembeli melihat harga terbaru.
       if (/ongkir|kurir/i.test(submitError.message || '')) shipping.refresh();
+      // Harga atau status berubah saat halaman terbuka: tampilkan yang terbaru sebelum pembeli mencoba lagi.
+      if (/harga|habis/i.test(submitError.message || '')) { await loadCatalog(); reload(); }
     }
   }
 
@@ -345,7 +350,7 @@ function CheckoutPage({ cartApi }) {
         </section>
         <aside className="order-summary">
           <h2>Ringkasan pesanan</h2>
-          {lines.length === 0 && <p className="serif-line">Keranjang masih kosong. <a href="/#hampers">Susun hampers</a></p>}
+          {lines.length === 0 && <p className="serif-line">Keranjang masih kosong. <a href="/">Pilih kue</a></p>}
           <ul className="line-list">
             {lines.map(line => (
               <li key={line.key}>

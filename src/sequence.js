@@ -7,7 +7,7 @@ export const CLIPS = [
 ];
 
 // Panjang tiap bagian scroll dalam satuan vh. Clip = animasi, hold = layar varian diam.
-export const SEGMENTS = [
+const ALL_SEGMENTS = [
   { kind: 'clip', clip: 0, len: 150 },
   { kind: 'hold', variant: 0, len: 100 },
   { kind: 'clip', clip: 1, len: 120 },
@@ -18,14 +18,24 @@ export const SEGMENTS = [
   { kind: 'hold', variant: 3, len: 110 },
 ];
 
-let cursor = 0;
-for (const segment of SEGMENTS) {
-  segment.start = cursor;
-  cursor += segment.len;
-  segment.end = cursor;
+export let SEGMENTS;
+export let TOTAL;
+/** Satu hold per varian yang tampil, urutannya sama dengan `jars` di brand.js. */
+export let HOLDS;
+
+/** visible[i] = varian i tampil. Varian tersembunyi dilewati animasinya tanpa berhenti. */
+export function configureStage(visible) {
+  const last = visible.lastIndexOf(true);
+  SEGMENTS = ALL_SEGMENTS.filter(segment => (segment.kind === 'hold' ? visible[segment.variant] : segment.clip <= last)).map(segment => ({ ...segment }));
+  TOTAL = 0;
+  for (const segment of SEGMENTS) {
+    segment.start = TOTAL;
+    TOTAL += segment.len;
+    segment.end = TOTAL;
+  }
+  HOLDS = SEGMENTS.filter(segment => segment.kind === 'hold');
 }
-export const TOTAL = cursor;
-export const HOLDS = SEGMENTS.filter(segment => segment.kind === 'hold');
+configureStage([true, true, true, true]);
 
 // Naikkan versi ini setiap kali frame diganti, agar browser tidak memakai cache lama.
 // Samakan juga query `v=` pada preload di index.html.

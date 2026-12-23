@@ -1,7 +1,6 @@
-// Katalog TOCOK'S. Dibaca frontend dan backend (backend/config.mjs); harga di sini adalah sumber kebenaran server.
-// HARGA UJI: semua produk dijual sebesar angka ini, tanpa harga coret. Berlaku juga untuk pembeli sungguhan.
-// Isi null untuk kembali ke harga normal di katalog bawah.
-export const TEST_PRICE = 10000;
+// Katalog TOCOK'S. Dibaca frontend dan backend (backend/config.mjs).
+// Harga di sini hanya nilai awal: bila spreadsheet "Produk TOCOK'S" aktif, harga dan status mengikuti spreadsheet.
+import { isVisible } from './live.js';
 
 export const brand = {
   slug: 'tocoks',
@@ -91,15 +90,20 @@ export const brand = {
   ],
 };
 
-if (TEST_PRICE) brand.products.forEach(product => { product.price = TEST_PRICE; delete product.compareAt; });
-
-export const jars = brand.products.filter(product => product.kind === 'jar');
+export const allJars = brand.products.filter(product => product.kind === 'jar');
+/** Toples yang tampil di website, berurutan. Diisi ulang setelah status terbaru dimuat. */
+export const jars = [...allJars];
+export function syncJars() {
+  // Panggung butuh minimal satu varian: bila semua disembunyikan, semuanya tampil sebagai habis.
+  if (!allJars.some(isVisible)) allJars.forEach(jar => { jar.status = 'soldout'; });
+  jars.splice(0, jars.length, ...allJars.filter(isVisible));
+}
 export const hampers = brand.products.find(product => product.kind === 'hampers');
 export const productById = id => brand.products.find(product => product.id === id);
 /** URL publik tiap produk, mis. /product/nastar-klasik. Dipakai sebagai "URL produk" di Afihub. */
 export const productPath = product => '/product/' + product.id;
 export function productFromPath(pathname) {
   const match = /^\/product\/([a-z0-9-]+)\/?$/.exec(pathname);
-  return (match && brand.products.find(product => product.id === match[1])) || null;
+  return (match && brand.products.find(product => product.id === match[1] && isVisible(product))) || null;
 }
 export const formatPrice = value => 'Rp' + Number(value || 0).toLocaleString('id-ID');

@@ -18,7 +18,7 @@ async function fixture(t, sheet = { url, secret: secrets[brandSlug] }) {
   const state = { down: false, posts: 0 };
   const fetchImpl = async (target, options) => {
     assert.equal(target, url);
-    state.posts++;
+    if (JSON.parse(options.body).order) state.posts++;
     if (state.down) return new Response('<html>error</html>', { status: 200 });
     return Response.json(google.post(options.body));
   };
@@ -37,7 +37,7 @@ async function fixture(t, sheet = { url, secret: secrets[brandSlug] }) {
 
 test('pesanan masuk spreadsheet saat checkout, lalu baris yang sama menjadi Lunas', async t => {
   const f = await fixture(t);
-  assert.deepEqual(f.google.titles, Object.values(TITLE), 'spreadsheet tiap toko terpisah');
+  assert.deepEqual(f.google.titles.filter(title => title.startsWith('Pesanan')), Object.values(TITLE), 'spreadsheet tiap toko terpisah');
   const order = await f.create();
   await settle();
   let [row] = f.rows();

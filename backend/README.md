@@ -140,3 +140,13 @@ Skripnya `spreadsheet/Code.gs` (petunjuk pasang ada di dalamnya); satu skrip mel
 - Database server tetap sumber utama. Perubahan di spreadsheet tidak kembali ke website dan tidak mengubah status bayar.
 - Kalau Google sedang gangguan, worker mengulang sampai berhasil (tabel `sheet_sync`). Secret/URL salah: perbaiki env lalu restart.
 - Setelah mengubah skrip: Deploy > Manage deployments > Edit > New version, supaya URL tetap sama.
+
+## Spreadsheet produk (harga dan status)
+
+File "Produk ..." dibuat fungsi `setup` di skrip yang sama, terpisah dari spreadsheet pesanan. Env-nya sama dengan di atas.
+
+- Server membacanya tiap ±45 detik (`catalog.mjs`), jadi perubahan tampil di website sekitar 1 menit kemudian tanpa redeploy.
+- Harga: angka bulat 1.000–10.000.000. Status: Aktif, Habis (tampil, tidak bisa dibeli), Sembunyikan (tidak tampil).
+- Isi yang tidak valid diabaikan dan nilai terakhir yang benar tetap dipakai. Nilai terakhir disimpan di tabel `live_catalog`, jadi tetap berlaku saat Google mati atau server restart.
+- `src/brand.js` hanya nilai awal selama spreadsheet belum pernah terbaca. Produk baru, foto, dan teks tetap lewat kode; baris produk baru juga harus ditambahkan di spreadsheet dengan ID yang sama.
+- `GET /api/v1/storefront/catalog?brand_slug=…` → harga dan status yang sedang berlaku. Checkout mengirim `expected_subtotal`; bila berbeda dari hitungan server → 409 dan halaman memuat harga terbaru.

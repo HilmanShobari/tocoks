@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { brand, hampers, jars, productById } from './brand.js';
+import { isAvailable } from './live.js';
 
 const CART_KEY = 'store-cart:' + brand.slug;
 const empty = () => ({ draft: [], hampers: [], singles: {} });
@@ -8,10 +9,11 @@ function load() {
   try {
     const value = JSON.parse(window.localStorage.getItem(CART_KEY) || 'null');
     if (!value || typeof value !== 'object') return empty();
-    const valid = id => jars.some(jar => jar.id === id);
+    // Produk yang habis atau disembunyikan dikeluarkan dari keranjang lama.
+    const valid = id => jars.some(jar => jar.id === id && isAvailable(jar));
     return {
       draft: Array.isArray(value.draft) ? value.draft.filter(valid).slice(0, brand.hamperSlots) : [],
-      hampers: Array.isArray(value.hampers)
+      hampers: Array.isArray(value.hampers) && isAvailable(hampers)
         ? value.hampers.filter(box => Array.isArray(box.jars) && box.jars.length === brand.hamperSlots && box.jars.every(valid) && Number.isInteger(box.quantity) && box.quantity > 0)
         : [],
       singles: Object.fromEntries(Object.entries(value.singles || {}).filter(([id, qty]) => valid(id) && Number.isInteger(qty) && qty > 0)),
@@ -123,5 +125,8 @@ export function useCart() {
 
   const clearOrdered = useCallback(() => setCart(current => ({ ...empty(), draft: current.draft })), []);
 
-  return { cart, addToDraft, removeFromDraft, commitDraft, addSingle, setLineQuantity, clearOrdered };
+  /** Membaca ulang keranjang setelah harga/status diperbarui. */
+  const reload = useCallback(() => setCart(load()), []);
+
+  return { cart, reload, addToDraft, removeFromDraft, commitDraft, addSingle, setLineQuantity, clearOrdered };
 }

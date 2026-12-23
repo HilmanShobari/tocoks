@@ -2,6 +2,8 @@ import { createAfihubClient, AfihubError } from './afihub/client.mjs';
 import { sendResend, customerEmail, adminEmail, isEmail } from './email.mjs';
 import { sendSheet, sheetConfigIssues, sheetOrder } from './sheets.mjs';
 import { Shipping } from './shipping.mjs';
+import { LiveCatalog } from './catalog.mjs';
+import { isAvailable, liveOf } from '../src/live.js';
 import { DatabaseSync } from 'node:sqlite';
 import { chmodSync } from 'node:fs';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -60,6 +62,8 @@ export class Checkout {
       try { chmodSync(file, 0o600); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
+    // Harga & status dari spreadsheet menimpa this.catalogs.
+    this.live = new LiveCatalog({ db: this.db, catalogs: this.catalogs, sheet, enabled: this.sheetEnabled, fetchImpl });
     this.shipping = new Shipping({ db: this.db, fetchImpl, ...shipping });
     this.db.prepare("UPDATE outbox SET next_attempt=0 WHERE delivered=0 AND last_error LIKE '%_requires_fix'").run();
     this.db.prepare("UPDATE email_outbox SET next_attempt=0 WHERE sent=0 AND last_error LIKE '%_requires_fix'").run();
@@ -104,6 +108,13 @@ export class Checkout {
     return catalog;
   }
 
+  /** Harga & status terbaru untuk browser. */
+  async liveCatalog(slug) {
+    this.catalog(slug);
+    await this.live.refresh();
+    return liveOf(this.catalog(slug));
+  }
+
   parseItems(catalog, rawItems) {
     if (!Array.isArray(rawItems) || !rawItems.length || rawItems.length > 30) fail('Keranjang tidak valid.');
     const seen = new Set();
@@ -111,6 +122,7 @@ export class Checkout {
     return rawItems.map(item => {
       const product = catalog.products.find(product => product.id === item.product_id);
       if (!product || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99) fail('Produk atau jumlah tidak valid.');
+      if (!isAvailable(product)) fail(`${product.name} sedang habis. Hapus dari keranjang.`, 409);
       let lineKey = product.id;
       let name = product.name;
       let jars;
@@ -120,6 +132,8 @@ export class Checkout {
         if (!Array.isArray(item.jars) || item.jars.length !== slots || item.jars.some(id => typeof id !== 'string' || !jarProducts.some(jar => jar.id === id))) {
           fail(`Isi Paket Hampers harus tepat ${slots} toples dari katalog.`);
         }
+        const empty = jarProducts.find(jar => item.jars.includes(jar.id) && !isAvailable(jar));
+        if (empty) fail(`${empty.name} sedang habis. Ganti isi hampers di keranjang.`, 409);
         jars = [...item.jars].sort();
         lineKey = `${product.id}:${jars.join('+')}`;
         const counts = jars.reduce((map, id) => map.set(id, (map.get(id) || 0) + 1), new Map());
@@ -169,10 +183,13 @@ export class Checkout {
   async create(input, context = {}) {
     if (!this.payments?.enabled) fail('Pembayaran QoinHub belum dikonfigurasi di server.', 503);
     this.consumeCheckoutQuota(context.ip);
+    await this.live.refresh();
     const catalog = this.catalog(input.brand_slug);
     const merchant = await this.config(catalog.slug);
     if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.checkout_key || '')) fail('checkout_key wajib berupa ID unik per percobaan checkout.');
     const items = this.parseItems(catalog, input.items);
+    // Halaman yang sudah lama terbuka bisa masih menampilkan harga lama: pembeli harus melihat harga baru dulu.
+    if (input.expected_subtotal !== undefined && input.expected_subtotal !== items.reduce((sum, item) => sum + item.gross_amount, 0)) fail('Harga produk berubah. Periksa ulang total lalu bayar.', 409);
     const method = input.payment_method;
     if (!PAYMENT_METHODS.includes(method)) fail('Pilih metode pembayaran: QRIS atau Virtual Account BNI.');
 
@@ -424,6 +441,7 @@ export class Checkout {
   }
 
   async tick() {
+    this.live.refresh(0).catch(() => {});
     if (this.busy) return;
     this.busy = true;
     try {

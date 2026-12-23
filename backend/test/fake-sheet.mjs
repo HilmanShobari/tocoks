@@ -7,11 +7,11 @@ const chain = target => new Proxy(target, { get: (object, key) => (key in object
 export function fakeAppsScript(secrets) {
   const books = new Map();
   const props = new Map();
-  const createBook = title => {
+  const createSheet = first => {
     const rows = [];
-    let name = 'Sheet1';
+    let name = first;
     const sheet = chain({
-      getMaxRows: () => 1000, getMaxColumns: () => 26, getLastRow: () => rows.length,
+      getMaxRows: () => 1000, getMaxColumns: () => 26, getLastRow: () => rows.length, rows, getName: () => name,
       setName(value) { name = value; return sheet; },
       getRange: (row, column, height = 1, width = 1) => {
         const range = chain({
@@ -31,7 +31,13 @@ export function fakeAppsScript(secrets) {
       },
       protect: () => chain({ getEditors: () => [] }),
     });
-    const book = chain({ getId: () => title, getUrl: () => 'https://docs.google.com/' + title, getSheets: () => [sheet], getSheetByName: value => (value === name ? sheet : null), rows });
+    return sheet;
+  };
+  const createBook = title => {
+    const sheets = [createSheet('Sheet1')];
+    const book = chain({ getId: () => title, getUrl: () => 'https://docs.google.com/' + title, getSheets: () => sheets,
+      getSheetByName: value => sheets.find(sheet => sheet.getName() === value) || null,
+      insertSheet: value => { const sheet = createSheet(value); sheets.push(sheet); return sheet; }, rows: sheets[0].rows });
     books.set(title, book);
     return book;
   };
@@ -41,6 +47,7 @@ export function fakeAppsScript(secrets) {
     console: { log() {}, error() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: key => props.get(key) ?? null, setProperty: (key, value) => props.set(key, value) }) },
     SpreadsheetApp: chain({ create: createBook, openById: id => books.get(id), ProtectionType: {} }),
+    Utilities: { formatDate: value => value.toISOString().slice(0, 10) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     ContentService: { MimeType: {}, createTextOutput: text => ({ setMimeType: () => text }) },
   };
@@ -53,6 +60,13 @@ export function fakeAppsScript(secrets) {
     table(title) {
       const [head, ...rows] = books.get(title).rows;
       return rows.map(row => Object.fromEntries(head.map((label, i) => [label, row[i] ?? ''])));
+    },
+    // Mengubah sel berdasarkan isi kolom ID di tab mana pun.
+    set(title, id, label, value) {
+      for (const { rows } of books.get(title).getSheets()) {
+        const row = rows.find((line, i) => i && line[rows[0].indexOf('ID')] === id);
+        if (row) row[rows[0].indexOf(label)] = value;
+      }
     },
     write(title, index, label, value) { const { rows } = books.get(title); rows[index + 1][rows[0].indexOf(label)] = value; },
     reverse(title) { const { rows } = books.get(title); rows.splice(1, rows.length, ...rows.slice(1).reverse()); },

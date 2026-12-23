@@ -81,6 +81,9 @@ export function createHandler(checkout) {
       if (req.method === 'POST' && url.pathname === '/api/v1/storefront/checkout') {
         return json(res, 200, { success: true, data: await checkout.create(await body(req), { ip: req.socket.remoteAddress, userAgent: (req.headers['user-agent'] || '').slice(0, 512) }) });
       }
+      if (req.method === 'GET' && url.pathname === '/api/v1/storefront/catalog') {
+        return json(res, 200, { success: true, data: await checkout.liveCatalog(url.searchParams.get('brand_slug')) });
+      }
       // Ongkir RajaOngkir: key tetap di server, browser hanya menerima hasil yang sudah difilter.
       if (req.method === 'GET' && url.pathname === '/api/v1/storefront/shipping/config') {
         return json(res, 200, { success: true, data: checkout.shippingStatus(url.searchParams.get('brand_slug')) });
@@ -147,6 +150,7 @@ export async function start() {
   const host = process.env.STOREFRONT_HOST || '127.0.0.1';
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('Checkout hanya boleh listen di loopback.');
   const timer = setInterval(() => checkout.tick().catch(() => console.error('Worker checkout belum berhasil; pesanan tetap tersimpan.')), interval * 1000);
+  checkout.live.refresh(0).catch(() => {});
   server.listen(port, host, () => console.log(`Dummy brand checkout: http://localhost:${port}; ${Object.keys(checkout.catalogs).length} katalog.`));
   server.on('error', error => { clearInterval(timer); console.error(`Checkout tidak dapat listen: ${error.code}`); process.exitCode = 1; });
   return { checkout, server, timer };

@@ -4,7 +4,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { Checkout } from '../checkout.mjs';
 import { loadCatalogs, brandSlug, defaultStoreUrl } from '../config.mjs';
 import { FakePayments } from './fake-payments.mjs';
-import { TEST_PRICE, brand, productFromPath, productPath } from '../../src/brand.js';
+import { brand, productFromPath, productPath } from '../../src/brand.js';
 
 const price = id => brand.products.find(product => product.id === id).price;
 
@@ -79,7 +79,6 @@ test('setiap produk punya URL sendiri dan URL asing tidak membuka produk', () =>
   for (const path of ['/', '/checkout', '/product/', '/product/tidak-ada', '/product/a/b']) assert.equal(productFromPath(path), null);
 });
 
-test('harga uji: semua produk sama dan tanpa harga coret; tanpa harga uji kembali ke harga katalog', () => {
-  for (const product of brand.products) assert.equal(product.price, TEST_PRICE || (product.kind === 'hampers' ? 290000 : 90000), product.id);
-  if (TEST_PRICE) assert.ok(brand.products.every(product => !product.compareAt));
+test('harga awal katalog', () => {
+  for (const product of brand.products) assert.equal(product.price, product.kind === 'hampers' ? 290000 : 90000, product.id);
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { brand, jars, formatPrice } from './brand.js';
+import { allJars, brand, hampers, jars, formatPrice } from './brand.js';
+import { isAvailable } from './live.js';
 import { CLIPS, HOLDS, TOTAL, activeVariant, ease, frameAt, frameUrl, panelOpacity, smooth } from './sequence.js';
 
 const COOKIE_IN_FRAME = { x: 0.516, y: 0.448, d: 0.31 }; // posisi nastar utuh pada frame pertama
@@ -105,7 +106,7 @@ export default function Stage({ cart, onAddToHampers, onBuySingle, onActiveChang
       setLoadedShare(share);
       if (targetClip === clip) { shown = ''; request(); }
     });
-    const stills = jars.map((product, clip) => {
+    const stills = allJars.map((product, clip) => {
       const image = new Image();
       image.decoding = 'async';
       image.onload = () => {
@@ -277,19 +278,27 @@ export default function Stage({ cart, onAddToHampers, onBuySingle, onActiveChang
             style={{ '--accent': product.accent }}
             aria-labelledby={'variant-' + product.id}
           >
-            <p className="eyebrow">{String(i + 1).padStart(2, '0')} / 04 — {product.name}</p>
+            <p className="eyebrow">{String(i + 1).padStart(2, '0')} / {String(jars.length).padStart(2, '0')} — {product.name}</p>
             <h2 id={'variant-' + product.id}>{product.name}</h2>
             <p className="variant-tagline">{product.tagline}</p>
             <p className="variant-price">
               <strong>{formatPrice(product.price)}</strong> <span>/ {product.weight}</span> {product.compareAt && <s>{formatPrice(product.compareAt)}</s>}
             </p>
             <div className="variant-actions">
-              <button className="button button-cream" type="button" onClick={() => onAddToHampers(product)} disabled={draftCount >= brand.hamperSlots}>
-                {draftCount >= brand.hamperSlots ? 'Hampers sudah penuh' : 'Masukkan ke hampers'}
-              </button>
-              <button className="text-link" type="button" onClick={() => onBuySingle(product)}>
-                Beli satuan →
-              </button>
+              {!isAvailable(product) ? (
+                <button className="button button-cream" type="button" disabled>Sedang habis</button>
+              ) : isAvailable(hampers) ? (
+                <>
+                  <button className="button button-cream" type="button" onClick={() => onAddToHampers(product)} disabled={draftCount >= brand.hamperSlots}>
+                    {draftCount >= brand.hamperSlots ? 'Hampers sudah penuh' : 'Masukkan ke hampers'}
+                  </button>
+                  <button className="text-link" type="button" onClick={() => onBuySingle(product)}>
+                    Beli satuan →
+                  </button>
+                </>
+              ) : (
+                <button className="button button-cream" type="button" onClick={() => onBuySingle(product)}>Beli satuan</button>
+              )}
             </div>
           </article>
         ))}

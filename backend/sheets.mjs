@@ -49,3 +49,13 @@ export async function sendSheet({ fetchImpl = fetch, url, secret, brand, order }
   if (['unauthorized', 'unknown_brand'].includes(data?.error)) throw new Error(`sheet_${data.error}_requires_fix`);
   throw new Error('sheet_delivery_failed');
 }
+
+/** Isi file "Produk ..." apa adanya; divalidasi di catalog.mjs. */
+export async function fetchSheetCatalog({ fetchImpl = fetch, url, secret, brand }) {
+  const response = await fetchImpl(url, { method: 'POST', redirect: 'follow', signal: AbortSignal.timeout(20000),
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret, brand, action: 'catalog' }) });
+  const data = response.ok ? await response.json().catch(() => null) : null;
+  if (data?.ok === true && Array.isArray(data.products)) return data;
+  // Skrip versi lama membalas bad_request; not_ready = fungsi setup belum dijalankan.
+  throw new Error(/^\w{1,40}$/.test(data?.error || '') ? `sheet_catalog_${data.error}` : 'sheet_catalog_failed');
+}

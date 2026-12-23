@@ -1,4 +1,5 @@
 import { brand, hampers, jars, productById, formatPrice } from './brand.js';
+import { isAvailable } from './live.js';
 
 function Jar({ product }) {
   if (!product) {
@@ -26,6 +27,7 @@ export function whatsappLink(text) {
 }
 
 export default function Hampers({ cart, onAdd, onRemove, onCheckout }) {
+  const open = isAvailable(hampers);
   const draft = cart.draft;
   const remaining = brand.hamperSlots - draft.length;
   const slots = Array.from({ length: brand.hamperSlots }, (_, i) => productById(draft[i]));
@@ -41,7 +43,7 @@ export default function Hampers({ cart, onAdd, onRemove, onCheckout }) {
   return (
     <section className="hampers" id="hampers" aria-labelledby="hampers-title">
       <div className="hampers-head">
-        <p className="eyebrow">05 — Paket Hampers</p>
+        <p className="eyebrow">{String(jars.length + 1).padStart(2, '0')} — Paket Hampers</p>
         <h2 id="hampers-title">Tiga toples, satu kotak.</h2>
         <p className="serif-line">Untuk suguhan, oleh-oleh, atau hadiah.</p>
       </div>
@@ -65,7 +67,7 @@ export default function Hampers({ cart, onAdd, onRemove, onCheckout }) {
                   <img src={jar.image} alt="" loading="lazy" />
                   <div className="picker-name">
                     <strong>{jar.name}</strong>
-                    <span>{jar.weight}</span>
+                    <span>{isAvailable(jar) ? jar.weight : 'Sedang habis'}</span>
                   </div>
                   <div className="picker-price">
                     <strong>{formatPrice(jar.price)}</strong>
@@ -74,7 +76,7 @@ export default function Hampers({ cart, onAdd, onRemove, onCheckout }) {
                   <div className="stepper" role="group" aria-label={`Jumlah ${jar.name} di hampers`}>
                     <button type="button" onClick={() => onRemove(jar.id)} disabled={!count} aria-label={`Kurangi ${jar.name}`}>−</button>
                     <output aria-live="polite">{count}</output>
-                    <button type="button" onClick={() => onAdd(jar)} disabled={!remaining} aria-label={`Tambah ${jar.name}`}>+</button>
+                    <button type="button" onClick={() => onAdd(jar)} disabled={!open || !remaining || !isAvailable(jar)} aria-label={`Tambah ${jar.name}`}>+</button>
                   </div>
                 </li>
               );
@@ -82,15 +84,15 @@ export default function Hampers({ cart, onAdd, onRemove, onCheckout }) {
           </ul>
 
           <p className="serif-line picker-hint">
-            {remaining ? `Pilih ${remaining} toples lagi` : 'Box sudah penuh, siap dikemas.'}
+            {!open ? 'Paket hampers sedang habis.' : remaining ? `Pilih ${remaining} toples lagi` : 'Box sudah penuh, siap dikemas.'}
           </p>
           <p className="picker-total">
             <strong>{formatPrice(hampers.price)}</strong> {hampers.compareAt && <s>{formatPrice(hampers.compareAt)}</s>}
           </p>
           <p className="picker-note">Termasuk box · butter Wisman · 3 × 350 g</p>
           <div className="picker-actions">
-            <button className="button button-cream" type="button" disabled={remaining > 0} onClick={onCheckout}>
-              Checkout hampers
+            <button className="button button-cream" type="button" disabled={!open || remaining > 0} onClick={onCheckout}>
+              {open ? 'Checkout hampers' : 'Sedang habis'}
             </button>
             <a className="text-link" href={whatsappLink(waText)} target="_blank" rel="noreferrer">
               Pesan via WhatsApp →
