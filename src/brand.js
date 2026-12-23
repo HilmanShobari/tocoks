@@ -1,4 +1,8 @@
 // Katalog TOCOK'S. Dibaca frontend dan backend (backend/config.mjs); harga di sini adalah sumber kebenaran server.
+// HARGA UJI: semua produk dijual sebesar angka ini, tanpa harga coret. Berlaku juga untuk pembeli sungguhan.
+// Isi null untuk kembali ke harga normal di katalog bawah.
+export const TEST_PRICE = 10000;
+
 export const brand = {
   slug: 'tocoks',
   name: "TOCOK'S",
@@ -87,7 +91,15 @@ export const brand = {
   ],
 };
 
+if (TEST_PRICE) brand.products.forEach(product => { product.price = TEST_PRICE; delete product.compareAt; });
+
 export const jars = brand.products.filter(product => product.kind === 'jar');
 export const hampers = brand.products.find(product => product.kind === 'hampers');
 export const productById = id => brand.products.find(product => product.id === id);
+/** URL publik tiap produk, mis. /product/nastar-klasik. Dipakai sebagai "URL produk" di Afihub. */
+export const productPath = product => '/product/' + product.id;
+export function productFromPath(pathname) {
+  const match = /^\/product\/([a-z0-9-]+)\/?$/.exec(pathname);
+  return (match && brand.products.find(product => product.id === match[1])) || null;
+}
 export const formatPrice = value => 'Rp' + Number(value || 0).toLocaleString('id-ID');

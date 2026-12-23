@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { brand, jars, productById, formatPrice } from './brand.js';
+import { brand, hampers, jars, productById, productFromPath, productPath, formatPrice } from './brand.js';
 import { checkoutAttempt } from './attribution.js';
 import { cartLines, cartTotals, checkoutItems, useCart } from './cart.js';
 import Stage from './Stage.jsx';
@@ -7,7 +7,7 @@ import Hampers, { whatsappLink } from './Hampers.jsx';
 import Crumbs from './Crumbs.jsx';
 import { CourierOptions, DestinationSearch, courierName, useShipping } from './Shipping.jsx';
 import { PaymentInstructions, PaymentOptions, PAYMENT_OPTIONS } from './Payment.jsx';
-import { HOLDS, TOTAL } from './sequence.js';
+import { HOLDS, TOTAL, activeVariant } from './sequence.js';
 
 const API_BASE = (import.meta.env.VITE_CHECKOUT_API_URL || '/api/v1').replace(/\/$/, '');
 
@@ -173,14 +173,38 @@ function Storefront({ cartApi }) {
 
   const onActiveChange = useCallback(index => setActive(index), []);
 
-  const jump = useCallback(index => {
+  const jump = useCallback((index, instant) => {
     const stage = stageRef.current;
     if (!stage) return;
     const top = stage.getBoundingClientRect().top + window.scrollY;
     const scrollable = stage.offsetHeight - window.innerHeight;
     const pos = HOLDS[index].start + 18;
-    window.scrollTo({ top: top + (pos / TOTAL) * scrollable, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    window.scrollTo({ top: top + (pos / TOTAL) * scrollable, behavior: instant ? 'instant' : window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }, []);
+
+  // /product/<id> langsung membuka produknya, lalu URL mengikuti produk yang sedang tampil di layar.
+  useEffect(() => {
+    const section = document.getElementById('hampers');
+    const linked = productFromPath(window.location.pathname);
+    if (linked === hampers) section.scrollIntoView({ behavior: 'instant' });
+    else if (linked) jump(jars.indexOf(linked), true);
+
+    const visibleProduct = () => {
+      if (section.getBoundingClientRect().top < window.innerHeight / 2) return hampers;
+      const stage = stageRef.current;
+      const pos = (-stage.getBoundingClientRect().top / (stage.offsetHeight - window.innerHeight)) * TOTAL;
+      return pos < HOLDS[0].start - 34 ? null : jars[activeVariant(pos)];
+    };
+    const syncUrl = () => {
+      const product = visibleProduct();
+      const path = product ? productPath(product) : '/';
+      if (window.location.pathname !== path) window.history.replaceState(window.history.state, '', path + window.location.search);
+      document.title = product ? `${product.name} — ${brand.name}` : brand.htmlTitle;
+    };
+    syncUrl();
+    window.addEventListener('scroll', syncUrl, { passive: true });
+    return () => window.removeEventListener('scroll', syncUrl);
+  }, [jump]);
 
   const addToHampers = useCallback(product => {
     if (cart.draft.length >= brand.hamperSlots) {

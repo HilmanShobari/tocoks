@@ -281,7 +281,7 @@ export default function Stage({ cart, onAddToHampers, onBuySingle, onActiveChang
             <h2 id={'variant-' + product.id}>{product.name}</h2>
             <p className="variant-tagline">{product.tagline}</p>
             <p className="variant-price">
-              <strong>{formatPrice(product.price)}</strong> <span>/ {product.weight}</span> <s>{formatPrice(product.compareAt)}</s>
+              <strong>{formatPrice(product.price)}</strong> <span>/ {product.weight}</span> {product.compareAt && <s>{formatPrice(product.compareAt)}</s>}
             </p>
             <div className="variant-actions">
               <button className="button button-cream" type="button" onClick={() => onAddToHampers(product)} disabled={draftCount >= brand.hamperSlots}>

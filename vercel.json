@@ -7,6 +7,7 @@
       "buildCommand": "vite build",
       "outputDirectory": "dist",
       "rewrites": [
+        { "source": "/product/:id", "destination": "/index.html" },
         { "source": "/checkout", "destination": "/index.html" },
         { "source": "/checkout/result", "destination": "/index.html" }
       ],

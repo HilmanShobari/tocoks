@@ -6,11 +6,12 @@ import { createApp } from '../server.mjs';
 import { loadCatalogs, brandSlug, defaultStoreUrl } from '../config.mjs';
 import { FakePayments } from './fake-payments.mjs';
 import { loadShippingConfig, shippingConfigIssues } from '../shipping.mjs';
+import { hampers, productById } from '../../src/brand.js';
 
 // Khusus brand ini: 1 Paket Hampers (1.800 g) + 1 toples (500 g) = 2.300 g.
 const sampleItems = () => [{ product_id: 'paket-hampers', quantity: 1, jars: ['nastar-klasik', 'sago-matcha', 'palm-sugar-cheese'] }, { product_id: 'nastar-klasik', quantity: 1 }];
 const SAMPLE_GRAMS = 2300;
-const SUBTOTAL = 290000 + 90000;
+const SUBTOTAL = hampers.price + productById('nastar-klasik').price;
 
 const RO_KEY = 'ro-test-key-never-leaks';
 const destinations = [

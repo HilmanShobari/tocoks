@@ -69,7 +69,7 @@ export default function Hampers({ cart, onAdd, onRemove, onCheckout }) {
                   </div>
                   <div className="picker-price">
                     <strong>{formatPrice(jar.price)}</strong>
-                    <s>{formatPrice(jar.compareAt)}</s>
+                    {jar.compareAt && <s>{formatPrice(jar.compareAt)}</s>}
                   </div>
                   <div className="stepper" role="group" aria-label={`Jumlah ${jar.name} di hampers`}>
                     <button type="button" onClick={() => onRemove(jar.id)} disabled={!count} aria-label={`Kurangi ${jar.name}`}>−</button>
@@ -85,7 +85,7 @@ export default function Hampers({ cart, onAdd, onRemove, onCheckout }) {
             {remaining ? `Pilih ${remaining} toples lagi` : 'Box sudah penuh, siap dikemas.'}
           </p>
           <p className="picker-total">
-            <strong>{formatPrice(hampers.price)}</strong> <s>{formatPrice(hampers.compareAt)}</s>
+            <strong>{formatPrice(hampers.price)}</strong> {hampers.compareAt && <s>{formatPrice(hampers.compareAt)}</s>}
           </p>
           <p className="picker-note">Termasuk box · butter Wisman · 3 × 350 g</p>
           <div className="picker-actions">

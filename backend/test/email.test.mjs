@@ -8,6 +8,7 @@ import { Checkout } from '../checkout.mjs';
 import { loadCatalogs, brandSlug, defaultStoreUrl, defaultEmailFrom, loadEmailConfig } from '../config.mjs';
 import { parseEmails } from '../email.mjs';
 import { FakePayments } from './fake-payments.mjs';
+import { formatPrice } from '../../src/brand.js';
 
 const ADMIN = ['admin@tocoks.test'];
 
@@ -52,7 +53,7 @@ test('pembayaran lunas mengirim email ke customer dan admin, sekali saja', async
   assert.equal(customer.key, result.order_id + '/customer');
   assert.match(customer.subject, /^Terima kasih! Pesanan TOCOK'S #[0-9A-F]{8} sudah dibayar$/);
   assert.match(customer.html, /Paket Hampers \(Nastar Klasik ×2, Sago Matcha\)/);
-  assert.match(customer.html, /Rp470\.000/);
+  assert.ok(customer.html.includes(formatPrice(f.checkout.get(result.order_id).subtotal)));
   assert.match(customer.html, /H\+3/);
   assert.match(customer.html, /Kartu ucapan: &lt;b&gt;HBD&lt;\/b&gt;/);
   assert.ok(!customer.html.includes('<script>alert(1)</script>'), 'nama customer di-escape');
