@@ -11,6 +11,9 @@ import { HOLDS, TOTAL } from './sequence.js';
 
 const API_BASE = (import.meta.env.VITE_CHECKOUT_API_URL || '/api/v1').replace(/\/$/, '');
 
+// Nomor pesanan pendek, sama dengan di email dan spreadsheet (backend/email.mjs orderCode). ID lengkap tetap dipakai ke API.
+const orderCode = id => String(id).replace(/-/g, '').slice(0, 8).toUpperCase();
+
 async function requestJSON(path, options = {}) {
   const response = await fetch(API_BASE + path, {
     ...options,
@@ -429,7 +432,7 @@ function ResultPage({ onPaid }) {
                     : 'Status pembayaran sedang diperiksa. Jika kamu baru saja membayar, tunggu sebentar.'}
         </p>
         {order && !paid && !terminal && <PaymentInstructions order={order} />}
-        {orderId && <p className="order-reference">Nomor pesanan <strong>{orderId}</strong></p>}
+        {orderId && <p className="order-reference">Nomor pesanan <strong>#{orderCode(orderId)}</strong></p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         {loading && !order && <p className="fact-label">Memeriksa status pembayaran…</p>}
         {order && <p className="fact-label">Status: {({ pending: 'menunggu pembayaran', creating: 'menyiapkan tagihan', invoice_error: 'tagihan gagal dibuat', paid: 'lunas', fulfilled: 'dikemas', completed: 'selesai', expired: 'kedaluwarsa', failed: 'gagal' })[order.status] || order.status}</p>}
