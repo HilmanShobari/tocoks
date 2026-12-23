@@ -1,13 +1,13 @@
 {
-  "version": "0.2.0",
+  "version": "0.4.0",
   "framework": "vite",
   "entry": "src/main.jsx",
   "backend": "backend",
   "checkoutPath": "/api/v1/storefront/checkout",
   "generated": {
-    "src/afihub/tracking.js": "9015b393267f2beb9b2ea7676b594237e57f4c0422f48d32301ecb6edfe06241",
-    "src/afihub/bootstrap.js": "98c4445faf66cf21137cf770914723da29a5e9de2075712e35bb489c8a820c00",
-    "backend/afihub/client.mjs": "2e38a23f4d4d3883a2f642cc78c2ffe1c9e59b0c2ba90019f30dcd56d7bff35f"
+    "src/afihub/tracking.js": "50f836a5fd4e623f24f26ebc735688b8e9148024a007c092c6bc486a0d5f7c5e",
+    "src/afihub/bootstrap.js": "5306146669825e4f528cf6c73df80dddf0e575c7b72c309324644580b438d425",
+    "backend/afihub/client.mjs": "95613f864fe290e968343f0bb610bc2ecae4c94f371fdcac9935e33827bd70ea"
   },
   "paymentHook": "requires_verified_order_hook",
   "verification": "not_yet_verified",
