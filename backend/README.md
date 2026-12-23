@@ -129,3 +129,14 @@ Ongkir dihitung lewat RajaOngkir Komerce (`https://rajaongkir.komerce.id/api/v1`
 - `POST /api/v1/storefront/shipping/rates` `{ brand_slug, destination_id, items }` → `{ weight_grams, options: [{ courier, courier_name, service, description, cost, etd }] }`. Berat dihitung server dari `shipWeight` di `src/brand.js` (gram, dibulatkan ke atas per 100 g); cache tarif 6 jam.
 - Checkout mengirim `shipping: { destination_id, destination_label, courier, service, cost }`. Server menghitung ulang tarif; `cost` hanya pembanding (bila beda → 409, pembeli melihat harga baru). Total tagihan QoinHub = subtotal + ongkir. Detail tersimpan di `order.shipping_detail`; komisi Afihub tetap dari subtotal tanpa ongkir.
 - Rate-limit per IP: 40 pencarian & 20 hitung tarif per menit, plus batas total panggilan RajaOngkir per jam.
+
+## Spreadsheet pesanan (admin)
+
+Setiap pesanan disalin ke Google Spreadsheet toko: satu baris saat checkout, lalu status bayar di baris itu diperbarui.
+Skripnya `spreadsheet/Code.gs` (petunjuk pasang ada di dalamnya); satu skrip melayani semua toko dengan spreadsheet terpisah.
+
+- Env: `STOREFRONT_SHEET_URL` (berakhiran `/exec`) dan `STOREFRONT_SHEET_SECRET` (acak, min. 32 karakter, sama dengan `secret` toko di skrip).
+- Kolom kuning (Status Pesanan, No. Resi, Catatan Admin) milik admin dan tidak pernah ditimpa. Kolom lain dikunci.
+- Database server tetap sumber utama. Perubahan di spreadsheet tidak kembali ke website dan tidak mengubah status bayar.
+- Kalau Google sedang gangguan, worker mengulang sampai berhasil (tabel `sheet_sync`). Secret/URL salah: perbaiki env lalu restart.
+- Setelah mengubah skrip: Deploy > Manage deployments > Edit > New version, supaya URL tetap sama.

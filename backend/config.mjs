@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { brand } from '../src/brand.js';
 import { parseEmails } from './email.mjs';
 export { loadShippingConfig } from './shipping.mjs';
+export { loadSheetConfig } from './sheets.mjs';
 
 export const serviceRoot = dirname(fileURLToPath(import.meta.url));
 export const brandRoot = resolve(serviceRoot, '..');

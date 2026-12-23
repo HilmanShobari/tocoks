@@ -1,5 +1,6 @@
 import { createAfihubClient, AfihubError } from './afihub/client.mjs';
 import { sendResend, customerEmail, adminEmail, isEmail } from './email.mjs';
+import { sendSheet, sheetConfigIssues, sheetOrder } from './sheets.mjs';
 import { Shipping } from './shipping.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { chmodSync } from 'node:fs';
@@ -11,7 +12,7 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 export const PAYMENT_METHODS = ['qris', 'va_bni'];
 
 export class Checkout {
-  constructor({ dbPath, catalogs, merchants, payments, quotaSecret = '', adminToken = '', afihubUrl, fetchImpl = fetch, email = {}, shipping = {} }) {
+  constructor({ dbPath, catalogs, merchants, payments, quotaSecret = '', adminToken = '', afihubUrl, fetchImpl = fetch, email = {}, shipping = {}, sheet = {} }) {
     this.db = new DatabaseSync(dbPath);
     this.catalogs = catalogs;
     this.merchants = merchants;
@@ -24,6 +25,10 @@ export class Checkout {
     // Resend: apiKey + from wajib; admin = daftar email admin brand; tanpa keduanya email ditahan (bukan dibuang).
     this.email = { apiKey: email.apiKey || '', from: email.from || '', admin: (email.admin || []).filter(isEmail) };
     this.emailLocks = new Set();
+    // Spreadsheet admin (Google Apps Script); nonaktif bila env belum lengkap.
+    this.sheet = sheet;
+    this.sheetEnabled = sheetConfigIssues(sheet).length === 0;
+    this.sheetLocks = new Set();
     this.paymentLocks = new Map();
     this.busy = false;
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
@@ -43,6 +48,10 @@ export class Checkout {
         attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
         last_error TEXT NOT NULL DEFAULT '', UNIQUE(order_id, kind)
       );
+      CREATE TABLE IF NOT EXISTS sheet_sync (
+        order_id TEXT PRIMARY KEY REFERENCES orders(id), synced TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT ''
+      );
       CREATE TABLE IF NOT EXISTS checkout_limits (ip_hash TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS checkout_limits_window_idx ON checkout_limits(window_start);
     `);
@@ -54,6 +63,7 @@ export class Checkout {
     this.shipping = new Shipping({ db: this.db, fetchImpl, ...shipping });
     this.db.prepare("UPDATE outbox SET next_attempt=0 WHERE delivered=0 AND last_error LIKE '%_requires_fix'").run();
     this.db.prepare("UPDATE email_outbox SET next_attempt=0 WHERE sent=0 AND last_error LIKE '%_requires_fix'").run();
+    this.db.prepare("UPDATE sheet_sync SET next_attempt=0 WHERE last_error LIKE '%_requires_fix'").run();
   }
 
   get(id) {
@@ -217,7 +227,8 @@ export class Checkout {
       order.return_url = returnUrl.href;
       this.db.prepare('INSERT INTO orders VALUES (?,?,?,?,?,?,?)').run(order.id, catalog.slug, input.checkout_key, requestHash, sha(token), JSON.stringify(order), Date.now());
     }
-    if (!order.payment) await this.ensurePayment(order);
+    try { if (!order.payment) await this.ensurePayment(order); }
+    finally { await this.syncSheetSoon(order.id); }
     return this.publicOrder(this.get(order.id));
   }
 
@@ -272,6 +283,7 @@ export class Checkout {
     }
     // Tanpa worker permanen (mis. serverless), email terkirim saat halaman hasil memeriksa status.
     await this.sendEmails(id);
+    await this.syncSheetSoon(id);
     return this.publicOrder(this.get(id));
   }
 
@@ -315,6 +327,7 @@ export class Checkout {
     this.save(order);
     this.applyPayment(order, await this.payments.status(order));
     await this.sendEmails(order.id);
+    await this.syncSheetSoon(order.id);
     return { accepted: true };
   }
 
@@ -356,6 +369,46 @@ export class Checkout {
     }
   }
 
+  // Kirim di latar supaya pembeli tidak menunggu Google; worker mengulang bila gagal.
+  // Di serverless proses berhenti setelah respons, jadi di sana harus ditunggu.
+  async syncSheetSoon(id) {
+    const job = this.syncSheet(id);
+    if (process.env.VERCEL) await job;
+  }
+
+  // Salin pesanan yang status/tagihannya berbeda dari yang terakhir terkirim ke spreadsheet. Tidak pernah melempar error.
+  async syncSheet(orderId) {
+    if (!this.sheetEnabled) return;
+    try {
+      // Pesanan uji lama (sebelum QoinHub) tidak punya payment_method dan tidak ikut disalin.
+      const rows = this.db.prepare(`SELECT o.data, COALESCE(s.attempts,0) AS attempts FROM orders o LEFT JOIN sheet_sync s ON s.order_id=o.id
+        WHERE json_extract(o.data,'$.payment_method') IS NOT NULL AND json_extract(o.data,'$.status')<>'creating'
+        AND COALESCE(s.synced,'')<>json_extract(o.data,'$.status')||'|'||COALESCE(json_extract(o.data,'$.payment.provider_reference'),'')
+        AND COALESCE(s.next_attempt,0)<=? AND (? IS NULL OR o.id=?) ORDER BY json_extract(o.data,'$.created_at') LIMIT 20`)
+        .all(Date.now(), orderId ?? null, orderId ?? null);
+      for (const row of rows) {
+        const order = JSON.parse(row.data);
+        if (this.sheetLocks.has(order.id)) continue;
+        this.sheetLocks.add(order.id);
+        try { await this.deliverSheet(order, row.attempts); } finally { this.sheetLocks.delete(order.id); }
+      }
+    } catch { /* Database ditutup saat server berhenti; pesanan tersalin setelah server menyala lagi. */ }
+  }
+
+  async deliverSheet(order, previousAttempts) {
+    const save = this.db.prepare(`INSERT INTO sheet_sync(order_id,synced,attempts,next_attempt,last_error) VALUES (?,?,?,?,?)
+      ON CONFLICT(order_id) DO UPDATE SET synced=CASE WHEN excluded.synced='' THEN synced ELSE excluded.synced END,
+      attempts=excluded.attempts,next_attempt=excluded.next_attempt,last_error=excluded.last_error`);
+    let failure;
+    try {
+      await sendSheet({ fetchImpl: this.fetch, ...this.sheet, brand: order.brand_slug, order: sheetOrder(order) });
+    } catch (error) { failure = error.message.startsWith('sheet_') ? error.message : 'sheet_delivery_failed'; }
+    if (!failure) { save.run(order.id, `${order.status}|${order.payment?.provider_reference ?? ''}`, 0, 0, ''); return; }
+    const attempts = previousAttempts + 1;
+    const next = failure.endsWith('_requires_fix') ? Number.MAX_SAFE_INTEGER : Date.now() + Math.min(600000, 5000 * 2 ** Math.min(attempts, 7));
+    save.run(order.id, '', attempts, next, failure);
+  }
+
   updateStatus(id, slug, status, token) {
     if (!sameSecret(this.adminToken, token)) fail('Akses server brand diperlukan.', 401);
     const order = this.get(id);
@@ -391,6 +444,7 @@ export class Checkout {
         ORDER BY id LIMIT 20`).all(Date.now());
       for (const event of events) await this.deliver(event);
       await this.sendEmails();
+      await this.syncSheet();
     } finally { this.busy = false; }
   }
 

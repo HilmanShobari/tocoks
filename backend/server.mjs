@@ -3,8 +3,9 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Checkout } from './checkout.mjs';
-import { loadEnvironment, loadAfihubConfig, loadCatalogs, loadMerchants, loadEmailConfig, loadShippingConfig, serviceRoot, brandSlug, defaultPort } from './config.mjs';
+import { loadEnvironment, loadAfihubConfig, loadCatalogs, loadMerchants, loadEmailConfig, loadShippingConfig, loadSheetConfig, serviceRoot, brandSlug, defaultPort } from './config.mjs';
 import { shippingConfigIssues } from './shipping.mjs';
+import { sheetConfigIssues } from './sheets.mjs';
 import { Qoinhub, loadQoinhubConfig, qoinhubConfigIssues } from './qoinhub.mjs';
 
 export function createApp(checkout) {
@@ -122,8 +123,10 @@ export async function createCheckout(dbPath = resolve(serviceRoot, process.env.S
   const checkout = new Checkout({ dbPath, catalogs: await loadCatalogs(), merchants: loadMerchants,
     payments: new Qoinhub(loadQoinhubConfig()), quotaSecret: process.env.QOINHUB_CLIENT_SECRET || process.env.STOREFRONT_ADMIN_TOKEN || '',
     adminToken: process.env.STOREFRONT_ADMIN_TOKEN || '',
-    afihubUrl: config?.url || '', email: loadEmailConfig(), shipping: loadShippingConfig() });
+    afihubUrl: config?.url || '', email: loadEmailConfig(), shipping: loadShippingConfig(), sheet: loadSheetConfig() });
   logShippingConfig();
+  if (checkout.sheetEnabled) console.log('Spreadsheet pesanan aktif.');
+  else console.warn(`Spreadsheet pesanan nonaktif: ${sheetConfigIssues(checkout.sheet).join('; ')}.`);
   const paymentIssues = qoinhubConfigIssues(checkout.payments.config);
   // Hanya nama env yang dicetak, tidak pernah nilainya.
   if (paymentIssues.length) console.warn(`Pembayaran QoinHub nonaktif: belum ada ${paymentIssues.join(', ')}.`);
